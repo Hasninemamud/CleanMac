@@ -142,10 +142,10 @@ make package      # → dist/CleanMac-<version>-<arch>.dmg (+ .zip)
 Publish a GitHub release:
 
 ```bash
-gh release create v2.2.17 \
-  dist/CleanMac-2.2.17-arm64.dmg dist/CleanMac-2.2.17-arm64.zip \
+gh release create v2.2.18 \
+  dist/CleanMac-2.2.18-arm64.dmg dist/CleanMac-2.2.18-arm64.zip \
   dist/CleanMac-arm64.dmg dist/CleanMac-arm64.zip \
-  --title "CleanMac 2.2.17" --notes "What changed in this release"
+  --title "CleanMac 2.2.18" --notes "What changed in this release"
 ```
 
 The app is ad-hoc signed. Developer ID signing and notarization would remove the quarantine workaround above.

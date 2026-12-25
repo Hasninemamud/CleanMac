@@ -2,6 +2,7 @@ package purge
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -18,6 +19,20 @@ var artifactNames = map[string]bool{
 	"dist": true, ".next": true, ".turbo": true, "Pods": true,
 	"DerivedData": true, ".gradle": true, "vendor": true, "__pycache__": true,
 	".parcel-cache": true, "coverage": true,
+}
+
+// holdsTracked reports whether git tracks anything under dir, so that a committed
+// build/ or dist/ is never offered for deletion. Inside a repository where git
+// cannot answer, it says yes.
+func holdsTracked(dir string) bool {
+	// Look for .git first: without Xcode tools, running git raises an install dialog.
+	for p := dir; !fsutil.Exists(filepath.Join(p, ".git")); p = filepath.Dir(p) {
+		if p == filepath.Dir(p) {
+			return false // not in a repository
+		}
+	}
+	out, err := exec.Command("git", "-C", dir, "ls-files", "-z", "--", ".").Output()
+	return err != nil || len(out) > 0
 }
 
 // ponytail: skip Documents (huge trees); Clean can add it back behind a deep-scan flag later.
@@ -53,6 +68,9 @@ func walkForArtifacts(root string, out *[]jsonout.Item, maxDepth, max, depth int
 			continue
 		}
 		if artifactNames[ent.Name()] {
+			if holdsTracked(full) {
+				continue
+			}
 			mtime := info.ModTime()
 			ageDays := time.Since(mtime).Hours() / 24
 			byteSize := fsutil.JunkDirSize(full)
