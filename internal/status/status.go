@@ -19,6 +19,7 @@ type ProcessRow struct {
 	CPU     float64 `json:"cpu"`
 	MemMB   float64 `json:"memMB"`
 	MemPct  float64 `json:"memPct"`
+	Explain string  `json:"explain,omitempty"`
 }
 
 type Snapshot struct {
@@ -56,8 +57,6 @@ type Snapshot struct {
 	GPUPercent    float64      `json:"gpuPercent"`
 	GPUCores      int          `json:"gpuCores,omitempty"`
 	Thermal       string       `json:"thermal,omitempty"`
-	DiskReadKBs   float64      `json:"diskReadKBs,omitempty"`
-	DiskWriteKBs  float64      `json:"diskWriteKBs,omitempty"`
 	FanRPM        int          `json:"fanRpm,omitempty"`
 	HealthScore   int          `json:"healthScore"`
 	HealthLabel   string       `json:"healthLabel"`
@@ -85,7 +84,6 @@ func Collect() Snapshot {
 	_, _ = networkKBs()
 	time.Sleep(220 * time.Millisecond)
 	down, up := networkKBs()
-	diskR, diskW := diskIOKBs()
 	fan := fanRPM()
 	procs := topProcesses(12)
 	gpu, gpuCores := gpuUtilization()
@@ -130,8 +128,6 @@ func Collect() Snapshot {
 		GPUPercent:    gpu,
 		GPUCores:      gpuCores,
 		Thermal:       thermalLabel(cpuPct, pressure),
-		DiskReadKBs:   diskR,
-		DiskWriteKBs:  diskW,
 		FanRPM:        fan,
 		HealthScore:   score,
 		HealthLabel:   label,
@@ -606,7 +602,7 @@ func topProcesses(limit int) []ProcessRow {
 		}
 		// ps/top %CPU is per-core (can exceed system-wide %); same scale as Activity Monitor.
 		rows = append(rows, row{
-			ProcessRow: ProcessRow{PID: pid, Name: name, Path: path, CPU: cpu, MemPct: memPct, MemMB: float64(rssKB) / 1024},
+			ProcessRow: ProcessRow{PID: pid, Name: name, Path: path, CPU: cpu, MemPct: memPct, MemMB: float64(rssKB) / 1024, Explain: Explain(name, path)},
 			rss:        rssKB,
 		})
 	}
@@ -739,30 +735,6 @@ func gpuEstimate(procs []ProcessRow) float64 {
 		sum = 100
 	}
 	return sum
-}
-
-// diskIOKBs returns summed read/write KB/s from iostat (per-disk MB/s columns).
-func diskIOKBs() (read, write float64) {
-	out, err := exec.Command("iostat", "-Id").Output()
-	if err != nil {
-		return 0, 0
-	}
-	var readMB, writeMB float64
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
-		if mb, err := strconv.ParseFloat(fields[2], 64); err == nil && mb >= 0 {
-			readMB += mb
-		}
-		if len(fields) >= 6 {
-			if mb, err := strconv.ParseFloat(fields[5], 64); err == nil && mb >= 0 {
-				writeMB += mb
-			}
-		}
-	}
-	return readMB * 1024, writeMB * 1024
 }
 
 // ponytail: best-effort fan RPM from IOHWSensor; 0 when absent (Apple Silicon often hides fans).

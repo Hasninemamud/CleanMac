@@ -2,6 +2,7 @@ package software
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,12 +23,13 @@ type UpdateItem struct {
 }
 
 type StartupItem struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Path    string `json:"path"`
-	Kind    string `json:"kind"` // login-item|background-item|launch-agent|launch-daemon
-	Enabled bool   `json:"enabled"`
-	Detail  string `json:"detail,omitempty"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Kind     string `json:"kind"` // login-item|background-item|launch-agent|launch-daemon
+	Enabled  bool   `json:"enabled"`
+	Detail   string `json:"detail,omitempty"`
+	ViewOnly bool   `json:"viewOnly,omitempty"`
 }
 
 func ListUpdates() []UpdateItem {
@@ -180,6 +182,25 @@ func ListStartup() []StartupItem {
 			})
 		}
 	}
+	out = append(out, systemStartup("/Library/LaunchAgents", "launch-agent", "Installed for all users · view only")...)
+	return append(out, systemStartup("/Library/LaunchDaemons", "launch-daemon", "System service · view only")...)
+}
+
+// systemStartup lists admin-owned launchd jobs. CleanMac shows them but never changes them.
+func systemStartup(dir, kind, detail string) []StartupItem {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []StartupItem
+	for _, e := range ents {
+		name, ok := strings.CutSuffix(e.Name(), ".plist")
+		if !ok || e.IsDir() {
+			continue
+		}
+		full := filepath.Join(dir, e.Name())
+		out = append(out, StartupItem{ID: full, Name: name, Path: full, Kind: kind, Enabled: true, Detail: detail, ViewOnly: true})
+	}
 	return out
 }
 
@@ -193,6 +214,10 @@ func SetStartupEnabled(path string, enabled bool) error {
 	agents := filepath.Join(home, "Library/LaunchAgents")
 	disabled := filepath.Join(home, "Library/LaunchAgentsDisabled")
 	base := filepath.Base(path)
+	// Only the user's own agents move; anything else is refused.
+	if dir := filepath.Dir(filepath.Clean(path)); dir != agents && dir != disabled {
+		return fmt.Errorf("not a user launch agent: %s", path)
+	}
 	if enabled {
 		_ = os.MkdirAll(agents, 0o755)
 		dest := filepath.Join(agents, base)

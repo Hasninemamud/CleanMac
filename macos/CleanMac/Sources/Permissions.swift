@@ -5,14 +5,11 @@ import Foundation
 enum Permissions {
     private static let suppressFDAReminderKey = "suppressFullDiskAccessReminder"
 
-    /// Heuristic: without FDA, `~/Library/Mail` is usually unreadable on modern macOS.
+    /// Only Full Disk Access can list this folder, and trying never shows a prompt.
+    /// (`isReadableFile` checks file modes only, so it cannot see the grant.)
     static func hasFullDiskAccess() -> Bool {
-        let probe = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Mail")
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: probe, isDirectory: &isDir) else {
-            return true
-        }
-        return FileManager.default.isReadableFile(atPath: probe)
+        let probe = NSHomeDirectory() + "/Library/Application Support/com.apple.TCC"
+        return (try? FileManager.default.contentsOfDirectory(atPath: probe)) != nil
     }
 
     static var shouldRemindForFullDiskAccess: Bool {

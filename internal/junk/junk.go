@@ -20,6 +20,8 @@ type Rule struct {
 	RelativePath string
 	Safety       string
 	Explanation  string
+	Whole        bool   // report the folder as one item instead of listing its children
+	Name         string // display name for Whole items
 }
 
 // Rules are non-overlapping. Library/Caches is scanned once; children get categories by name.
@@ -55,7 +57,59 @@ func Rules() []Rule {
 	if tmp != "" && tmp != "/" {
 		rules = append(rules, Rule{Category: "temp", RelativePath: tmp, Safety: "review", Explanation: "User temp directory — review carefully."})
 	}
-	return rules
+	return append(rules, appCacheRules(rules)...)
+}
+
+// appCacheGlobs find caches of sandboxed apps and Electron/Chromium apps outside Library/Caches.
+var appCacheGlobs = []string{
+	"Library/Containers/*/Data/Library/Caches",
+	"Library/Application Support/*/Cache",
+	"Library/Application Support/*/Code Cache",
+	"Library/Application Support/*/GPUCache",
+	"Library/Application Support/*/DawnGraphiteCache",
+	"Library/Application Support/*/DawnWebGPUCache",
+	"Library/Application Support/*/Service Worker/CacheStorage",
+	"Library/Application Support/*/Service Worker/ScriptCache",
+	".cache/pip",
+	".cache/uv",
+	".bun/install/cache",
+}
+
+func appCacheRules(existing []Rule) []Rule {
+	home := fsutil.HomeDir()
+	seen := map[string]bool{}
+	for _, r := range existing {
+		seen[filepath.Join(home, r.RelativePath)] = true
+	}
+	var out []Rule
+	for _, g := range appCacheGlobs {
+		matches, _ := filepath.Glob(filepath.Join(home, g))
+		for _, m := range matches {
+			if seen[m] {
+				continue
+			}
+			seen[m] = true
+			rel, _ := filepath.Rel(home, m)
+			out = append(out, Rule{
+				Category: "userCaches", RelativePath: rel, Safety: "safe", Whole: true,
+				Name:        appCacheName(rel),
+				Explanation: "Cache files for this app. It rebuilds them on next launch.",
+			})
+		}
+	}
+	return out
+}
+
+// appCacheName turns "Library/Containers/com.x.App/Data/Library/Caches" into "com.x.App cache".
+func appCacheName(rel string) string {
+	parts := strings.Split(rel, string(filepath.Separator))
+	switch {
+	case len(parts) > 2 && parts[1] == "Containers":
+		return parts[2] + " cache"
+	case len(parts) > 3 && parts[1] == "Application Support":
+		return parts[2] + " " + strings.ToLower(strings.Join(parts[3:], " "))
+	}
+	return rel
 }
 
 // CategoryLabels are Mole-aligned Clean taxonomy display names.
@@ -237,24 +291,30 @@ func cacheHolderRunning(cacheName string, running map[string]bool) bool {
 	return false
 }
 
+// wholeItem reports target as a single cleanable item.
+func wholeItem(target string, rule Rule) []jsonout.Item {
+	size := fsutil.JunkDirSize(target)
+	if size <= 0 || whitelist.Excludes(target) {
+		return nil
+	}
+	s := safety.Classify(target, rule.Safety, safety.Opts{})
+	if s == "blocked" {
+		return nil
+	}
+	name := rule.Name
+	if name == "" {
+		name = filepath.Base(target)
+	}
+	return []jsonout.Item{{
+		Path: target, Name: name, ByteSize: size,
+		Safety: s, Category: Label(rule.Category), Explanation: rule.Explanation, IsDirectory: true,
+	}}
+}
+
 func enumerateTopLevel(target string, rule Rule, running map[string]bool) []jsonout.Item {
 	entries, err := os.ReadDir(target)
 	if err != nil {
-		size := fsutil.JunkDirSize(target)
-		if size <= 0 {
-			return nil
-		}
-		if whitelist.Excludes(target) {
-			return nil
-		}
-		s := safety.Classify(target, rule.Safety, safety.Opts{})
-		if s == "blocked" {
-			return nil
-		}
-		return []jsonout.Item{{
-			Path: target, Name: filepath.Base(target), ByteSize: size,
-			Safety: s, Category: Label(rule.Category), Explanation: rule.Explanation, IsDirectory: true,
-		}}
+		return wholeItem(target, rule)
 	}
 
 	type candidate struct {
@@ -430,6 +490,10 @@ func Scan(onProgress func(int, string)) []jsonout.Item {
 			if whitelist.Excludes(target) || safety.Classify(target, rule.Safety, safety.Opts{}) == "blocked" {
 				return
 			}
+			if rule.Whole {
+				buckets[i] = wholeItem(target, rule)
+				return
+			}
 			buckets[i] = enumerateTopLevel(target, rule, running)
 		}(i, rule)
 	}
@@ -440,6 +504,7 @@ func Scan(onProgress func(int, string)) []jsonout.Item {
 		items = append(items, b...)
 	}
 	items = append(items, localTimeMachineSnapshots()...)
+	items = append(items, extraItems()...)
 	sort.Slice(items, func(i, j int) bool {
 		ti, tj := items[i].Category == Label("trash"), items[j].Category == Label("trash")
 		if ti != tj {

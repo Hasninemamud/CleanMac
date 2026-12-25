@@ -1,221 +1,146 @@
 import SwiftUI
 
+/// Task groups on the Optimize screen, keyed by the ids in optimize.go.
+private enum OptimizeGroup: String, CaseIterable, Identifiable {
+    case speed = "Refresh", repair = "Repairs", history = "History and saved states", admin = "Needs admin"
+
+    var id: String { rawValue }
+
+    init(_ action: OptimizeAction) {
+        if action.needsSudo { self = .admin; return }
+        switch action.id {
+        case "brokenplists", "brokenagents", "brokenlinks", "loginitems": self = .repair
+        case "notifications", "quarantinedb", "savedstate": self = .history
+        default: self = .speed
+        }
+    }
+
+    var note: String {
+        switch self {
+        case .speed: return "Rebuild caches and restart parts of macOS that act up."
+        case .repair: return "Find and fix leftovers of removed or damaged software."
+        case .history: return "Erases records you cannot get back. Off unless you tick them."
+        case .admin: return "Not run by CleanMac. Use Terminal if you need them."
+        }
+    }
+}
+
 struct OptimizeView: View {
     @Environment(AppState.self) private var state
-    @State private var complete = false
-    @State private var appeared = false
-    @State private var floatUp = false
-    @State private var pulse = false
-    @State private var showCheck = false
+    // Ticks are stored as exceptions, so new tasks follow their group's default.
+    @State private var flipped = Set<String>()
+    @State private var results: [OptimizeAction] = []
     @State private var showResults = false
 
-    private var runnableIDs: [String] {
-        state.optimizeActions.filter { !$0.needsSudo }.map(\.id)
+    private func isOn(_ a: OptimizeAction) -> Bool {
+        let group = OptimizeGroup(a)
+        if group == .admin { return false }
+        // Spotlight reindexing takes a long time, so it is opt-in too.
+        let onByDefault = group != .history && a.id != "spotlight"
+        return onByDefault != flipped.contains(a.id)
     }
 
-    private var subtitle: String {
-        let titles = state.optimizeActions.map(\.title)
-        if titles.isEmpty { return "Launch speed · System databases · System maintenance" }
-        return titles.prefix(4).joined(separator: " · ")
-    }
-
-    private var ranCount: Int { state.optimizeActions.filter { $0.status == "ok" }.count }
-    private var skippedCount: Int { state.optimizeActions.filter { $0.status == "skipped" || $0.status == "error" }.count }
+    private var chosen: [String] { state.optimizeActions.filter(isOn).map(\.id) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 20)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Tune up your Mac")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundColor(Theme.ink)
+                Text("Tick what you want to run.")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(Theme.muted)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
 
-            ZStack {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Theme.Feature.optimize.opacity(pulse ? 0.28 : 0.14),
-                                Theme.Feature.pageBG(for: .optimize).opacity(0),
-                            ],
-                            center: .center,
-                            startRadius: 30,
-                            endRadius: 150
-                        )
-                    )
-                    .frame(width: 300, height: 300)
-                    .scaleEffect(pulse ? 1.08 : 1)
-
-                // Mercury (mole.fit Optimize) — cratered grey body, not the Moon.
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color(red: 0.72, green: 0.70, blue: 0.66),
-                                Color(red: 0.42, green: 0.40, blue: 0.38),
-                                Color(red: 0.22, green: 0.20, blue: 0.19),
-                            ],
-                            center: UnitPoint(x: 0.35, y: 0.32),
-                            startRadius: 4,
-                            endRadius: 110
-                        )
-                    )
-                    .frame(width: 200, height: 200)
-                    .overlay {
-                        ZStack {
-                            ForEach(0..<7, id: \.self) { i in
-                                Circle()
-                                    .fill(Color.black.opacity(0.18 + Double(i % 3) * 0.04))
-                                    .frame(width: CGFloat(18 + i * 7), height: CGFloat(14 + i * 5))
-                                    .offset(
-                                        x: CGFloat([-48, 30, -20, 55, -60, 10, 40][i]),
-                                        y: CGFloat([-40, -55, 45, 20, 10, -10, 50][i])
-                                    )
-                            }
-                        }
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(OptimizeGroup.allCases) { group in
+                        let actions = state.optimizeActions.filter { OptimizeGroup($0) == group }
+                        if !actions.isEmpty { card(group, actions) }
                     }
-                    .shadow(color: Color.white.opacity(0.12), radius: 28, y: 10)
-                    .offset(y: floatUp ? -8 : 6)
-                    .rotationEffect(.degrees(state.busy ? 10 : 0))
-                    .scaleEffect(appeared ? 1 : 0.88)
-                    .opacity(appeared ? 1 : 0)
-
-                if showCheck {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 36, weight: .semibold))
-                        .foregroundColor(Theme.Feature.optimize)
-                        .offset(x: 70, y: 70)
-                        .transition(.scale.combined(with: .opacity))
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
             }
-            .padding(.bottom, 28)
-            .animation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true), value: floatUp)
-            .animation(
-                state.busy
-                    ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true)
-                    : .easeOut(duration: 0.35),
-                value: pulse
-            )
 
-            if complete || (state.busy && !state.optimizeActions.isEmpty) {
-                Text(headline)
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(Theme.Mole.ink)
-                    .multilineTextAlignment(.center)
-                    .contentTransition(.opacity)
-                    .animation(.spring(response: 0.4, dampingFraction: 0.85), value: headline)
-                    .opacity(appeared ? 1 : 0)
-                    .offset(y: appeared ? 0 : 12)
-            } else if state.busy && state.optimizeActions.isEmpty {
-                Text("Loading catalog…")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(Theme.Mole.ink)
-                    .opacity(appeared ? 1 : 0)
-            } else {
-                VStack(spacing: 8) {
-                    Text("Closest to the sun, swiftest in flight.")
-                    Text("The smallest turn can shape the world.")
+            HStack {
+                if state.busy {
+                    ProgressView().controlSize(.small)
+                    Text("Working…").font(.system(size: 13)).foregroundColor(Theme.muted)
+                } else if let error = state.errorMessage, !error.isEmpty {
+                    Text(error).font(.system(size: 11)).foregroundColor(Theme.danger).lineLimit(2)
                 }
-                .font(.system(size: 20, weight: .regular, design: .serif))
-                .foregroundColor(Theme.Mole.ink.opacity(0.92))
-                .multilineTextAlignment(.center)
-                .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 12)
+                Spacer()
+                Button(chosen.count == 1 ? "Run 1 task" : "Run \(chosen.count) tasks") {
+                    Task { await run() }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                // An empty id list would make the engine run everything.
+                .disabled(chosen.isEmpty || state.busy)
             }
-
-            Text(state.busy
-                  ? (state.optimizeActions.isEmpty ? "Preparing…" : "Working…")
-                  : (complete ? "\(ranCount) ran · \(skippedCount) skipped" : "Mercury tends Optimize"))
-                .font(.system(size: 13, weight: .medium))
-                .foregroundColor(Theme.Mole.muted)
-                .multilineTextAlignment(.center)
-                .padding(.top, 10)
-                .padding(.horizontal, 40)
-                .animation(.easeOut(duration: 0.25), value: state.busy)
-                .opacity(appeared ? 1 : 0)
-
-            if complete {
-                Button("View results") { showResults = true }
-                    .buttonStyle(.plain)
-                    .foregroundColor(Theme.Feature.optimize)
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.top, 8)
-            }
-
-            Spacer(minLength: 28)
-
-            Button {
-                Task { await primaryAction() }
-            } label: {
-                Text(buttonTitle)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(Theme.Mole.ctaInk.opacity(state.busy ? 0.4 : 0.9))
-                    .frame(minWidth: 220)
-                    .padding(.horizontal, 36)
-                    .padding(.vertical, 14)
-                    .background(complete ? Theme.Feature.surface2(for: .optimize) : Theme.Mole.cta)
-                    .overlay(
-                        Capsule().stroke(complete ? Theme.Mole.line : Color.clear, lineWidth: 1)
-                    )
-                    .clipShape(Capsule())
-                    .shadow(color: Color.white.opacity(complete || state.busy ? 0 : 0.16), radius: 18, y: 4)
-                    .animation(.easeOut(duration: 0.25), value: complete)
-            }
-            .buttonStyle(PressableCapsuleStyle())
-            .disabled(state.busy)
-            .opacity(appeared ? 1 : 0)
-            .offset(y: appeared ? 0 : 14)
-            .padding(.bottom, 40)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .pageEnter()
         .task {
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.84)) { appeared = true }
-            floatUp = true
             if !state.busy {
                 await state.scan(quiet: !state.optimizeActions.isEmpty, force: true)
             }
         }
-        .onChange(of: state.section) { _, section in
-            if section == .optimize, state.optimizeActions.isEmpty, !state.busy {
-                Task { await state.scan(force: true) }
-            }
-        }
-        .onChange(of: state.busy) { _, busy in
-            pulse = busy
-        }
-        .onChange(of: complete) { _, done in
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
-                showCheck = done
-            }
-        }
         .sheet(isPresented: $showResults) {
-            OptimizeResultsSheet(actions: state.optimizeActions)
+            OptimizeResultsSheet(actions: results)
         }
     }
 
-    private var headline: String {
-        if state.busy { return "Running maintenance…" }
-        if complete { return "Maintenance complete" }
-        return "Ready to maintain"
+    private func card(_ group: OptimizeGroup, _ actions: [OptimizeAction]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(group.rawValue).font(.system(size: 14, weight: .bold)).foregroundColor(Theme.ink)
+                Text(group.note).font(.system(size: 11, weight: .medium)).foregroundColor(Theme.muted)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            ForEach(actions) { a in
+                Divider().background(Theme.line)
+                Toggle(isOn: Binding(
+                    get: { isOn(a) },
+                    set: { _ in flipped.formSymmetricDifference([a.id]) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(a.title).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.ink)
+                        Text(a.explanation).font(.system(size: 11)).foregroundColor(Theme.muted)
+                    }
+                    .padding(.leading, 6)
+                }
+                .toggleStyle(.checkbox)
+                .disabled(group == .admin || state.busy)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+            }
+        }
+        .background(Theme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line, lineWidth: 1))
     }
 
-    private var buttonTitle: String {
-        if complete { return "Rest, CleanMac" }
-        if runnableIDs.isEmpty { return "Refresh catalog" }
-        return "Optimize"
-    }
-
-    private func primaryAction() async {
-        if complete {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { complete = false }
-            await state.scan(force: true)
-            return
-        }
-        if runnableIDs.isEmpty {
-            await state.scan(force: true)
-            return
-        }
-        await state.runOptimize(ids: runnableIDs, dryRun: false)
-        if state.errorMessage == nil {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { complete = true }
-            showResults = true
-        }
+    private func run() async {
+        let ids = chosen
+        guard !ids.isEmpty else { return }
+        state.errorMessage = nil
+        await state.runOptimize(ids: ids, dryRun: false)
+        guard state.errorMessage == nil else { return }
+        // The run returns only what ran: keep it for the sheet and reload the full list.
+        results = state.optimizeActions.filter { ids.contains($0.id) }
+        showResults = true
+        await state.scan(force: true)
     }
 }
 
@@ -257,14 +182,14 @@ struct OptimizeResultsSheet: View {
             }
         }
         .frame(width: 480, height: 420)
-        .background(Theme.Mole.bg)
+        .background(Theme.Panel.bg)
     }
 }
 
 // MARK: - Status (Overview dashboard)
 
-/// Status (Sun) accents from mole.fit — lime health, amber heat, muted gold.
-private enum Dash {
+/// Status accents: green health, amber heat.
+enum Dash {
     static let blue = Color(red: 0.45, green: 0.72, blue: 0.78)
     static let purple = Color(red: 0.72, green: 0.62, blue: 0.42)
     static let pink = Color(red: 0.96, green: 0.55, blue: 0.28)
@@ -285,6 +210,8 @@ struct StatusView: View {
     @State private var live = true
     @State private var procSort: ProcSort = .cpu
     @State private var procSortAsc = false
+    @State private var showNetwork = false
+    @State private var devices: [DeviceBattery] = []
 
     private enum ProcSort: String { case name, mem, cpu, pid }
 
@@ -306,19 +233,19 @@ struct StatusView: View {
                         LazyVGrid(columns: cols, spacing: 12) {
                             healthCard(m)
                             statusMiniCard(
-                                title: "CPU", tint: Dash.green, badge: estTemp(m.cpuPercent),
+                                title: "CPU", tint: Dash.green, badge: "\(m.numCPU) cores",
                                 primary: pct(m.cpuPercent ?? 0),
                                 footer: "Load \(loadText(m)) · \(m.numCPU) cores",
                                 history: historyCPU, chart: .bars
                             )
                             statusMiniCard(
-                                title: "GPU", tint: Dash.amber, badge: estTemp(m.gpuPercent),
+                                title: "GPU", tint: Dash.amber, badge: shortChip(m),
                                 primary: pct(m.gpuPercent ?? 0),
                                 footer: "\(m.numCPU) GPU cores",
                                 history: historyGPU, chart: .line
                             )
                             statusMiniCard(
-                                title: "MEMORY", tint: Dash.amber,
+                                title: "Memory", tint: Dash.amber,
                                 badge: "Pressure \(Int(((m.memPressure ?? memRatio(m)) * 100).rounded()))%",
                                 primary: pct(memRatio(m) * 100),
                                 footer: "\(ByteFormat.string(Int64(m.memUsed))) · \(ByteFormat.string(Int64(m.swapUsed ?? 0))) swap",
@@ -326,27 +253,32 @@ struct StatusView: View {
                             )
                             batteryCard(m)
                             statusMiniCard(
-                                title: "DISK", tint: Dash.blue,
+                                title: "Disk", tint: Dash.blue,
                                 badge: ByteFormat.disk(m.diskTotal),
                                 primary: ByteFormat.disk(m.diskFree),
                                 footer: diskIOFooter(m),
                                 history: historyDisk, chart: .bar
                             )
                             statusMiniCard(
-                                title: "NETWORK", tint: Dash.teal, badge: "Wi-Fi",
+                                title: "Network", tint: Dash.teal, badge: "Wi-Fi",
                                 primary: rate((m.netDownKBs ?? 0) + (m.netUpKBs ?? 0)),
                                 footer: "↑ \(rate(m.netUpKBs ?? 0)) · ↓ \(rate(m.netDownKBs ?? 0))",
                                 history: historyNet, chart: .line
                             )
+                            .contentShape(Rectangle())
+                            .onTapGesture { showNetwork = true }
+                            .help("Click for per-app traffic and a speed test")
                             statusMiniCard(
-                                title: "THERMAL", tint: Dash.green,
+                                title: "Thermal", tint: Dash.green,
                                 badge: thermalBadge(m),
-                                primary: "CPU \(estTemp(m.cpuPercent))",
-                                secondary: "GPU \(estTemp(m.gpuPercent))",
+                                primary: m.thermal ?? "Normal",
+                                secondary: "",
                                 footer: thermalFooter(m),
                                 history: [min((m.cpuPercent ?? 0) / 100, 1)], chart: .bar
                             )
                         }
+
+                        if !devices.isEmpty { devicesPanel }
 
                         processTable(m)
                     }
@@ -360,6 +292,16 @@ struct StatusView: View {
         .pageEnter()
         .animation(Theme.Motion.meter, value: state.metrics?.timestamp)
         .onAppear { Task { await refresh() } }
+        .sheet(isPresented: $showNetwork) { NetworkSheet() }
+        .task {
+            // system_profiler is slow; accessory batteries change slowly.
+            while !Task.isCancelled && state.section == .status {
+                if let r = try? await CLIExecutor.shared.runBackground(["net", "devices", "--json"], as: DeviceBatteryResponse.self) {
+                    devices = r.items
+                }
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+            }
+        }
         .task(id: live) {
             guard live else { return }
             while !Task.isCancelled && live && state.section == .status {
@@ -385,7 +327,7 @@ struct StatusView: View {
             HStack(spacing: 6) {
                 Image(systemName: "heart.fill")
                     .font(.system(size: 10, weight: .bold))
-                Text("HEALTH")
+                Text("Health")
                     .font(.system(size: 11, weight: .bold))
             }
             .foregroundColor(tint)
@@ -410,28 +352,7 @@ struct StatusView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                ZStack {
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [tint.opacity(0.45), Theme.surface.opacity(0)],
-                                center: .center, startRadius: 2, endRadius: 36
-                            )
-                        )
-                        .frame(width: 56, height: 56)
-                        .scaleEffect(score >= 80 ? 1.04 : 1)
-                        .animation(Theme.Motion.atmosphere, value: score)
-                    Image(systemName: "sun.max.fill")
-                        .font(.system(size: 26, weight: .medium))
-                        .foregroundStyle(
-                            RadialGradient(
-                                colors: [Dash.amber, Color(red: 0.85, green: 0.35, blue: 0.12)],
-                                center: .center, startRadius: 1, endRadius: 18
-                            )
-                        )
-                        .shadow(color: Dash.amber.opacity(0.55), radius: 10)
-                        .symbolEffect(.bounce, value: score)
-                }
+                GlobeView(style: .ember, size: 60)
             }
             .frame(maxHeight: .infinity, alignment: .center)
 
@@ -457,7 +378,7 @@ struct StatusView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "battery.100.bolt")
                         .font(.system(size: 10, weight: .bold))
-                    Text("BATTERY")
+                    Text("Battery")
                         .font(.system(size: 11, weight: .bold))
                 }
                 .foregroundColor(Dash.green)
@@ -664,6 +585,38 @@ struct StatusView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
         .glassPanel(for: .status, radius: Theme.Radius.md)
+        .overlay(alignment: .bottomLeading) {
+            if let sel = procs.first(where: { $0.pid == selectedPID }), let e = sel.explain, !e.isEmpty {
+                Label("\(sel.name): \(e)", systemImage: "info.circle")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(Theme.ink)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Theme.Feature.surface2(for: .status))
+                    .clipShape(Capsule())
+                    .padding(10)
+            }
+        }
+    }
+
+    private var devicesPanel: some View {
+        HStack(spacing: 18) {
+            Label("DEVICES", systemImage: "airpods")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(Dash.green)
+            ForEach(devices) { d in
+                HStack(spacing: 6) {
+                    Text(d.name).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.ink)
+                    Text("\(d.percent)%")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundColor(d.percent <= 20 ? Dash.amber : Theme.muted)
+                        .monospacedDigit()
+                }
+                .help(d.detail ?? d.name)
+            }
+            Spacer()
+        }
+        .padding(14)
+        .glassPanel(for: .status, radius: Theme.Radius.md)
     }
 
     private func sortedProcs(_ raw: [ProcessRow]) -> [ProcessRow] {
@@ -695,6 +648,7 @@ struct StatusView: View {
 
     private func processExplanation(_ p: ProcessRow) -> String {
         var parts = ["\(p.name) · PID \(p.pid)"]
+        if let e = p.explain, !e.isEmpty { parts.append(e) }
         parts.append(String(format: "%.1f%% CPU · %.0f MB", p.cpu, p.memMB))
         if let path = p.path, !path.isEmpty { parts.append(path) }
         if state.pinnedProcessNames.contains(p.name) { parts.append("Pinned") }
@@ -882,11 +836,6 @@ struct StatusView: View {
 
     private func diskIOFooter(_ m: StatusSnapshot) -> String {
         let usedPct = Int((diskRatio(m) * 100).rounded())
-        let r = m.diskReadKBs ?? 0
-        let w = m.diskWriteKBs ?? 0
-        if r > 0 || w > 0 {
-            return "R \(rate(r)) · W \(rate(w)) · \(usedPct)% used"
-        }
         return "\(ByteFormat.disk(m.diskUsed)) used · \(usedPct)%"
     }
 
@@ -911,10 +860,6 @@ struct StatusView: View {
     private func loadText(_ m: StatusSnapshot) -> String {
         guard let a = m.loadAvg, a.count >= 1 else { return "—" }
         return String(format: "%.1f", a[0])
-    }
-    private func estTemp(_ pct: Double?) -> String {
-        let t = 40 + Int(((pct ?? 0) / 100) * 35)
-        return "\(t)°C"
     }
     private func shortChip(_ m: StatusSnapshot) -> String {
         let c = m.chip ?? ""
@@ -1059,5 +1004,82 @@ struct SegmentBar: View {
                     .fill(Double(i) / Double(segments) < progress ? color : Theme.line)
             }
         }
+    }
+}
+
+/// Per-app network traffic (nettop) and an Apple networkQuality speed test.
+struct NetworkSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var apps: [AppTraffic] = []
+    @State private var speed: SpeedResult?
+    @State private var testing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Network").font(.system(size: 20, weight: .bold)).foregroundColor(Theme.ink)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+
+            HStack(spacing: 16) {
+                speedStat("Download", speed.map { String(format: "%.0f Mbps", $0.downMbps) })
+                speedStat("Upload", speed.map { String(format: "%.0f Mbps", $0.upMbps) })
+                speedStat("Responsiveness", speed.map { "\($0.responsiveness) RPM" })
+                Spacer()
+                Button(testing ? "Testing…" : "Run speed test") {
+                    Task {
+                        testing = true
+                        speed = try? await CLIExecutor.shared.runBackground(["net", "speedtest", "--json"], as: SpeedResult.self)
+                        testing = false
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(testing)
+            }
+            if let err = speed?.error, !err.isEmpty {
+                Text(err).font(.system(size: 11)).foregroundColor(Dash.amber)
+            }
+
+            Text("TRAFFIC BY APP").font(.system(size: 11, weight: .bold)).foregroundColor(Theme.muted)
+            ScrollView {
+                LazyVStack(spacing: 6) {
+                    if apps.isEmpty {
+                        Text("No network activity right now").foregroundColor(Theme.muted).padding(.top, 20)
+                    }
+                    ForEach(apps) { a in
+                        HStack {
+                            Text(a.name).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.ink).lineLimit(1)
+                            Spacer()
+                            Text("↓ \(Self.rate(a.downKBs))   ↑ \(Self.rate(a.upKBs))")
+                                .font(.system(size: 11, weight: .medium, design: .rounded))
+                                .foregroundColor(Theme.muted)
+                                .monospacedDigit()
+                        }
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 460, height: 440)
+        .task {
+            while !Task.isCancelled {
+                if let r = try? await CLIExecutor.shared.runBackground(["net", "apps", "--json"], as: AppTrafficResponse.self) {
+                    apps = r.items
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    private func speedStat(_ title: String, _ value: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title.uppercased()).font(.system(size: 10, weight: .bold)).foregroundColor(Theme.muted)
+            Text(value ?? "—").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundColor(Theme.ink)
+        }
+    }
+
+    static func rate(_ kbs: Double) -> String {
+        kbs >= 1024 ? String(format: "%.1f MB/s", kbs / 1024) : String(format: "%.0f KB/s", kbs)
     }
 }

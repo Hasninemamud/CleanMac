@@ -8,3 +8,5 @@ macos/CleanMac/.build/
 macos/CleanMac.app/
 macos/CleanMac/.swiftpm/
 build/icon.iconset/
+# Bugpatrol: local data and screenshots of the real app
+.bugpatrol/runs/

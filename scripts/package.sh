@@ -40,8 +40,9 @@ CREATE_DMG_ARGS=(
 [[ -f "$BG" ]] && CREATE_DMG_ARGS+=(--background "$BG")
 [[ -f "$ICNS" ]] && CREATE_DMG_ARGS+=(--volicon "$ICNS")
 
-# Always refresh artwork so layout stays in sync with icon coords.
-bash "$ROOT/scripts/gen-dmg-background.sh"
+if [[ ! -f "$BG" ]] || [[ "${CLEANMAC_REGEN_DMG_BG:-}" == "1" ]]; then
+  bash "$ROOT/scripts/gen-dmg-background.sh"
+fi
 
 (
   cd "$DIST"

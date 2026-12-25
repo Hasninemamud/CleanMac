@@ -3,6 +3,9 @@ import SwiftUI
 struct CleanView: View {
     @Environment(AppState.self) private var state
     @State private var expanded = Set<String>()
+    @State private var openSections = Set<Int>()
+    @State private var quitCandidates: [NSRunningApplication] = []
+    @State private var confirmQuit = false
     @State private var heroReady = false
 
     var body: some View {
@@ -32,53 +35,70 @@ struct CleanView: View {
         .onAppear { heroReady = true }
     }
 
-    // MARK: - Hero (mole.fit: globe, title, subtitle, Scan Mac)
+    // MARK: - Hero (scan ring, title, subtitle, Scan Mac)
+
+    private var shares: [(section: CleanSection, bytes: Int64, share: Double)] {
+        let total = max(Double(state.cleanTotalBytes), 1)
+        return CleanSection.allCases.compactMap { section in
+            let bytes = state.cleanCategories.filter { CleanSection(category: $0.name) == section }
+                .reduce(Int64(0)) { $0 + $1.byteSize }
+            return bytes > 0 ? (section, bytes, Double(bytes) / total) : nil
+        }
+    }
+
+    /// Names the moons, and opens the review on the one clicked.
+    private var legend: some View {
+        HStack(spacing: 8) {
+            ForEach(shares, id: \.section) { item in
+                Button {
+                    openSections = [item.section.id]
+                    heroPrimaryAction(hasResults: true)
+                } label: {
+                    HStack(spacing: 7) {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(item.section.color)
+                            .frame(width: 4, height: 24)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.section.title).foregroundColor(Theme.muted)
+                            Text(ByteFormat.disk(item.bytes)).foregroundColor(Theme.ink).monospacedDigit()
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Theme.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help("Review \(item.section.title)")
+            }
+        }
+    }
 
     private var hero: some View {
         let hasResults = !state.cleanItems.isEmpty && !state.busy
         return VStack(spacing: 0) {
             Spacer(minLength: 24)
-            ZStack {
-                Circle()
-                    .stroke(Color.white.opacity(Theme.useDark ? 0.22 : 0.18), lineWidth: 2)
-                    .frame(width: 210, height: 210)
-                if state.busy {
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [Theme.Feature.clean.opacity(0.2), Theme.bg.opacity(0)],
-                                center: .center,
-                                startRadius: 20,
-                                endRadius: 140
-                            )
-                        )
-                        .frame(width: 280, height: 280)
-                }
-                EarthGlobeView(spinningFast: state.busy)
-                    .frame(width: 180, height: 180)
-                    .offset(y: heroReady ? 0 : 14)
-                    .opacity(heroReady ? 1 : 0)
-            }
-            .allowsHitTesting(false)
-            .padding(.bottom, 32)
+            GlobeView(style: .tide, size: hasResults ? 280 : 250, fast: state.busy,
+                      moons: hasResults ? shares.map { Moon(color: $0.section.color, share: $0.share) } : [])
+                .padding(.bottom, hasResults ? 4 : 24)
 
             Group {
                 if hasResults {
-                    Text("\(ByteFormat.disk(state.cleanTotalBytes)) found")
-                        .font(.system(size: 32, weight: .bold))
+                    Text(ByteFormat.disk(state.cleanTotalBytes))
+                        .font(.system(size: 56, weight: .semibold, design: .serif))
                         .foregroundColor(Theme.ink)
+                        .monospacedDigit()
                         .contentTransition(.numericText())
-                    Text("\(state.cleanItems.count) items in \(state.cleanCategories.count) categories · Scan again")
+                    Text("is circling your Mac. Pick what goes.")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundColor(Theme.muted)
-                        .padding(.top, 8)
-                        .onTapGesture { Task { await state.scan(force: true) } }
+                    legend
+                        .padding(.top, 16)
                 } else {
-                    Text("Clean your Mac")
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundColor(Theme.ink)
-                    Text("Finds caches, logs, installers and other junk you can safely remove.")
-                        .font(.system(size: 14, weight: .medium))
+                    Text("Small clutter adds up.\nSweep it out, and breathe.")
+                        .font(.system(size: 15, weight: .medium, design: .serif))
+                        .lineSpacing(6)
                         .foregroundColor(Theme.muted)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 440)
@@ -88,7 +108,7 @@ struct CleanView: View {
             .opacity(heroReady ? 1 : 0)
             .offset(y: heroReady ? 0 : 8)
 
-            Spacer(minLength: 32)
+            Spacer(minLength: 18)
 
             Group {
                 if hasResults {
@@ -97,14 +117,14 @@ struct CleanView: View {
                             .frame(minWidth: 280, minHeight: 20)
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(MoleHeroButtonStyle())
+                    .buttonStyle(HeroButtonStyle())
                 } else {
                     Button { heroPrimaryAction(hasResults: false) } label: {
                         Text(heroButtonTitle(hasResults: false))
                             .frame(minWidth: 280, minHeight: 20)
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(MoleScanMacButtonStyle())
+                    .buttonStyle(HeroButtonStyle())
                 }
             }
             .disabled(state.busy)
@@ -159,82 +179,81 @@ struct CleanView: View {
 
     private func review(selected: Binding<Set<String>>) -> some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 4) {
+                Spacer()
+                Button {
+                    Task { await state.scan(force: true) }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(Theme.muted)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .disabled(state.busy)
+                .help("Scan again")
+                .accessibilityLabel("Scan again")
                 Button {
                     state.backToCleanHero()
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 12, weight: .bold))
-                        Text("Back")
-                            .font(.system(size: 13, weight: .semibold))
-                    }
-                    .foregroundColor(Theme.ink.opacity(0.88))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Theme.navTrack)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundColor(Theme.muted)
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
-                Spacer()
+                .help("Close")
+                .accessibilityLabel("Close")
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.top, 4)
-            .padding(.bottom, 8)
 
-            VStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .stroke(Theme.muted.opacity(0.35), lineWidth: 2)
-                        .frame(width: 92, height: 92)
-                    EarthGlobeView(spinningFast: false)
-                        .frame(width: 76, height: 76)
-                }
-                .padding(.top, 8)
-
-                Text("\(ByteFormat.disk(state.cleanTotalBytes)) found")
-                    .font(.system(size: 28, weight: .bold))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Review and clean")
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundColor(Theme.ink)
-                    .contentTransition(.numericText())
-                Text("\(state.cleanItems.count) items in \(state.cleanCategories.count) categories")
+                Text("\(ByteFormat.disk(state.selectedBytes)) selected of \(ByteFormat.disk(state.cleanTotalBytes))")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(Theme.muted)
-                    .padding(.top, 4)
+                    .monospacedDigit()
+                let holders = state.cacheHolders
+                if !holders.isEmpty {
+                    HStack(spacing: 6) {
+                        Text("\(names(holders)) holding cache")
+                            .foregroundColor(Theme.muted)
+                        Button("Quit") {
+                            quitCandidates = holders
+                            confirmQuit = true
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundColor(Theme.reviewTint)
+                        .disabled(state.busy)
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .alert("Quit \(names(quitCandidates))?", isPresented: $confirmQuit) {
+                Button("Quit and rescan") { Task { await state.quitAndRescan(quitCandidates) } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Save your work first. Terminal windows and downloads in these apps will stop.")
+            }
 
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(state.cleanCategories.enumerated()), id: \.element.id) { idx, cat in
-                        CleanCategoryRow(
-                            category: cat,
-                            selected: selected,
-                            dark: Theme.useDark,
-                            expanded: Binding(
-                                get: { expanded.contains(cat.name) },
-                                set: { on in
-                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) {
-                                        if on { expanded.insert(cat.name) } else { expanded.remove(cat.name) }
-                                    }
-                                }
-                            )
-                        )
-                        if idx < state.cleanCategories.count - 1 {
-                            Divider().background(Theme.line)
+                LazyVStack(spacing: 8) {
+                    ForEach(CleanSection.allCases) { section in
+                        let categories = state.cleanCategories.filter { CleanSection(category: $0.name) == section }
+                        if !categories.isEmpty {
+                            sectionCard(section, categories: categories, selected: selected)
                         }
                     }
+                    if state.showAICleanup {
+                        aiEntryCard
+                    }
                 }
-                .padding(.horizontal, 4)
-                .background(Theme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Theme.line, lineWidth: 1)
-                )
-                .shadow(color: Color.black.opacity(Theme.useDark ? 0.25 : 0.06), radius: 12, y: 4)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 12)
             }
@@ -245,83 +264,182 @@ struct CleanView: View {
         .padding(.horizontal, 8)
     }
 
-    private var reviewSubtitle: String {
-        let gb = ByteFormat.disk(state.selectedBytes > 0 ? state.selectedBytes : state.cleanTotalBytes)
-        let holding = holdingApps.prefix(2).joined(separator: ", ")
-        var parts = [
-            "\(gb) cleanable",
-            "\(state.selected.isEmpty ? state.cleanItems.count : state.selected.count) items",
-            "\(state.cleanCategories.count) categories",
-        ]
-        if !holding.isEmpty {
-            parts.append("\(holding) holding cache")
+    private func sectionCard(_ section: CleanSection, categories: [CleanCategory], selected: Binding<Set<String>>) -> some View {
+        let paths = categories.flatMap { $0.selectable.map(\.path) }
+        let picked = paths.filter { selected.wrappedValue.contains($0) }.count
+        let total = categories.reduce(Int64(0)) { $0 + $1.byteSize }
+        let chosen = categories.flatMap(\.items)
+            .filter { selected.wrappedValue.contains($0.path) }
+            .reduce(Int64(0)) { $0 + $1.byteSize }
+        let isOpen = openSections.contains(section.id)
+        let mark = picked == 0 ? "square" : (picked == paths.count ? "checkmark.square.fill" : "minus.square.fill")
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Button {
+                    if picked == paths.count {
+                        selected.wrappedValue.subtract(paths)
+                    } else {
+                        selected.wrappedValue.formUnion(paths)
+                    }
+                } label: {
+                    Image(systemName: mark)
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundColor(picked == 0 ? Theme.muted : Theme.reviewTint)
+                }
+                .buttonStyle(.plain)
+                .disabled(paths.isEmpty)
+                .accessibilityLabel("Select \(section.title)")
+                .accessibilityValue("\(picked) of \(paths.count) selected")
+
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) {
+                        if isOpen { openSections.remove(section.id) } else { openSections.insert(section.id) }
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(section.title)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(Theme.ink)
+                            Text(section.note)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(Theme.muted)
+                                .lineLimit(2)
+                        }
+                        Spacer(minLength: 8)
+                        Text(picked == paths.count ? ByteFormat.disk(total) : "\(ByteFormat.disk(chosen)) / \(ByteFormat.disk(total))")
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .foregroundColor(Theme.reviewTint)
+                            .monospacedDigit()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(Theme.muted)
+                            .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+
+            if isOpen {
+                ForEach(categories) { cat in
+                    Divider().background(Theme.line)
+                    CleanCategoryRow(
+                        category: cat,
+                        selected: selected,
+                        dark: Theme.useDark,
+                        expanded: Binding(
+                            get: { expanded.contains(cat.name) },
+                            set: { on in
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) {
+                                    if on { expanded.insert(cat.name) } else { expanded.remove(cat.name) }
+                                }
+                            }
+                        )
+                    )
+                }
+            }
         }
-        return parts.joined(separator: " · ")
+        .background(Theme.surface)
+        .overlay(alignment: .bottomLeading) {
+            GeometryReader { geo in
+                Rectangle()
+                    .fill(section.color)
+                    .frame(width: geo.size.width * CGFloat(total) / CGFloat(max(state.cleanTotalBytes, 1)), height: 3)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.line, lineWidth: 1)
+        )
     }
 
-    private var holdingApps: [String] {
-        // Best-effort: pick distinct top-level names from selected (or all) cache paths.
-        let paths = state.selected.isEmpty
-            ? state.cleanItems.map(\.path)
-            : state.cleanItems.filter { state.selected.contains($0.path) }.map(\.path)
-        var seen = Set<String>()
-        var names: [String] = []
-        for p in paths {
-            let name = URL(fileURLWithPath: p).lastPathComponent
-                .replacingOccurrences(of: ".cache", with: "")
-            if name.count > 2, seen.insert(name).inserted {
-                names.append(name)
+    private var aiEntryCard: some View {
+        Button {
+            withAnimation { state.openAIReview() }
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Theme.accent)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("AI Cleanup & Care")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Theme.ink)
+                    Text("Old chats, worktrees, old versions and unused tools. Reviewed separately.")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(Theme.muted)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(Theme.muted)
             }
-            if names.count >= 3 { break }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(Theme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Theme.line, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
         }
-        return names
+        .buttonStyle(.plain)
+        .disabled(state.busy)
+    }
+
+    private func names(_ apps: [NSRunningApplication]) -> String {
+        ListFormatter.localizedString(byJoining: apps.compactMap(\.localizedName))
     }
 
     private var reviewFooter: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 14) {
+        HStack(spacing: 12) {
+            Text("\(state.selected.count) selected")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Theme.ink)
+                .monospacedDigit()
+
+            Group {
                 Button("All") { state.selectAllClean() }
                 Button("None") { state.selected.removeAll() }
                 Button("Recommended") { state.selectRecommendedClean() }
             }
             .font(.system(size: 13, weight: .semibold))
-            .foregroundColor(Theme.ink.opacity(0.75))
+            .foregroundColor(Theme.muted)
             .buttonStyle(.plain)
 
             Spacer()
 
-            Text("\(state.selected.count) selected · \(ByteFormat.disk(state.selectedBytes))")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(Theme.muted)
-
             Button {
                 state.confirmTrash = true
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "trash.fill")
-                        .font(.system(size: 12, weight: .bold))
-                    Text("Delete permanently")
-                        .font(.system(size: 13, weight: .bold))
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 11)
-                .background(state.selected.isEmpty ? Theme.muted.opacity(0.35) : Theme.danger)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Text(state.selected.isEmpty ? "Delete permanently" : "Delete \(ByteFormat.disk(state.selectedBytes)) permanently")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(Theme.bg)
+                    .monospacedDigit()
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 13)
+                    .background(Theme.ink.opacity(state.selected.isEmpty ? 0.35 : 1))
+                    .clipShape(Capsule())
             }
             .buttonStyle(PressableCapsuleStyle())
             .disabled(state.selected.isEmpty || state.busy)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
-        .background(Theme.footerBar)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
     }
 }
 
-/// Moon — AI Cleanup & Care (on-demand scan).
+/// AI Cleanup & Care (on-demand scan).
 struct AICleanupView: View {
     @Environment(AppState.self) private var state
 
@@ -340,30 +458,34 @@ struct AICleanupView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("AI Cleanup & Care")
                         .font(.system(size: 24, weight: .bold))
-                        .foregroundColor(Theme.Mole.ink)
+                        .foregroundColor(Theme.Panel.ink)
                     Text("Caches checked by default · sessions & idle tools stay unchecked")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(Theme.Mole.muted)
+                        .foregroundColor(Theme.Panel.muted)
                 }
                 Spacer()
                 Button {
-                    withAnimation { state.showAIReview = false }
+                    withAnimation { state.closeAIReview() }
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(Theme.Mole.muted)
+                        .foregroundColor(Theme.Panel.muted)
                         .frame(width: 34, height: 34)
-                        .background(Theme.Mole.surface)
+                        .background(Theme.Panel.surface)
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
             }
             .padding(.bottom, 14)
 
-            if state.aiItems.isEmpty && !state.busy {
+            if state.aiItems.isEmpty && state.busy {
+                ProgressView("Scanning AI data…")
+                    .foregroundColor(Theme.Panel.muted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if state.aiItems.isEmpty {
                 VStack(spacing: 12) {
                     Text("No AI data scanned yet")
-                        .foregroundColor(Theme.Mole.muted)
+                        .foregroundColor(Theme.Panel.muted)
                     Button("Scan AI data") { Task { await state.scanAI() } }
                         .buttonStyle(PrimaryButtonStyle())
                 }
@@ -374,7 +496,7 @@ struct AICleanupView: View {
                         ForEach(bands, id: \.0) { key, title, items in
                             Text(title)
                                 .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(Theme.Mole.ink)
+                                .foregroundColor(Theme.Panel.ink)
                             ForEach(items) { item in
                                 HStack(spacing: 10) {
                                     Button {
@@ -385,17 +507,18 @@ struct AICleanupView: View {
                                         }
                                     } label: {
                                         Image(systemName: state.selected.contains(item.path) ? "checkmark.circle.fill" : "circle")
-                                            .foregroundColor(state.selected.contains(item.path) ? Theme.Mole.link : Theme.Mole.muted)
+                                            .foregroundColor(state.selected.contains(item.path) ? Theme.Panel.link : Theme.Panel.muted)
                                     }
                                     .buttonStyle(.plain)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.name).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.Mole.ink)
-                                        Text(item.path).font(.system(size: 10)).foregroundColor(Theme.Mole.muted).lineLimit(1)
+                                        Text(item.name).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.Panel.ink)
+                                        Text(item.explanation ?? item.path).font(.system(size: 10)).foregroundColor(Theme.Panel.muted).lineLimit(1)
+                                            .help(item.path)
                                     }
                                     Spacer()
                                     Text(ByteFormat.disk(item.byteSize))
                                         .font(.system(size: 12, weight: .medium, design: .rounded))
-                                        .foregroundColor(Theme.Mole.muted)
+                                        .foregroundColor(Theme.Panel.muted)
                                 }
                                 .padding(.vertical, 4)
                             }
@@ -412,10 +535,10 @@ struct AICleanupView: View {
                     } label: {
                         Text("Clean selected · \(ByteFormat.disk(state.selectedBytes))")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(Theme.Mole.ctaInk)
+                            .foregroundColor(Theme.Panel.ctaInk)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 11)
-                            .background(state.selected.isEmpty ? Theme.Mole.surface2 : Theme.Mole.cta)
+                            .background(state.selected.isEmpty ? Theme.Panel.surface2 : Theme.Panel.cta)
                             .clipShape(Capsule())
                     }
                     .buttonStyle(PressableCapsuleStyle())
@@ -426,7 +549,7 @@ struct AICleanupView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.Mole.bg)
+        .background(Theme.Panel.bg)
     }
 }
 
@@ -596,15 +719,11 @@ struct SoftwareView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
             HStack(spacing: 10) {
-                MarsGlobeView()
-                    .frame(width: 36, height: 36)
-                    .accessibilityHidden(true)
                 HStack(spacing: 2) {
                 ForEach(AppState.appsPrimarySegments) { s in
                     SegmentPill(
                         title: s.rawValue,
-                        selected: state.softwareSegment == s,
-                        accent: Theme.Feature.apps
+                        selected: state.softwareSegment == s
                     ) {
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) {
                                 state.softwareSegment = s
@@ -645,12 +764,13 @@ struct SoftwareView: View {
                     HStack(spacing: 10) {
                         ForEach(AppState.AppsSort.allCases) { sort in
                             Button {
+                                state.appsSortReversed = state.appsSort == sort && !state.appsSortReversed
                                 state.appsSort = sort
                             } label: {
                                 HStack(spacing: 3) {
                                     Text(sort.rawValue)
                                     if state.appsSort == sort {
-                                        Image(systemName: "arrow.up")
+                                        Image(systemName: state.appsSortReversed ? "arrow.down" : "arrow.up")
                                             .font(.system(size: 9, weight: .bold))
                                     }
                                 }
@@ -667,6 +787,8 @@ struct SoftwareView: View {
                                 .foregroundColor(showSearch || !state.appsQuery.isEmpty ? Theme.ink : Theme.muted)
                         }
                         .buttonStyle(.plain)
+                        .keyboardShortcut("f")
+                        .help("Search (⌘F)")
                     }
                 } else if state.softwareSegment == .startup {
                     HStack(spacing: 8) {
@@ -681,6 +803,8 @@ struct SoftwareView: View {
                                 .foregroundColor(showSearch || !state.appsQuery.isEmpty ? Theme.ink : Theme.muted)
                         }
                         .buttonStyle(.plain)
+                        .keyboardShortcut("f")
+                        .help("Search (⌘F)")
                     }
                 }
             }
@@ -776,10 +900,10 @@ struct SoftwareView: View {
             } label: {
                 Text(picked.isEmpty ? "Remove" : "Remove \(picked.count)")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(Theme.Mole.ctaInk)
+                    .foregroundColor(Theme.Panel.ctaInk)
                     .padding(.horizontal, 28)
                     .padding(.vertical, 12)
-                    .background(picked.isEmpty ? Theme.surface2 : Theme.Mole.cta)
+                    .background(picked.isEmpty ? Theme.surface2 : Theme.Panel.cta)
                     .clipShape(Capsule())
                     .shadow(color: Color.white.opacity(picked.isEmpty ? 0 : 0.18), radius: 16, y: 4)
             }
@@ -799,7 +923,13 @@ struct SoftwareView: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
                 if !inApp.isEmpty {
-                    appsSectionHeader("Update in CleanMac", count: inApp.count)
+                    HStack {
+                        appsSectionHeader("Update in CleanMac", count: inApp.count)
+                        Spacer()
+                        // Updates exactly the rows shown, so ignored and filtered-out ones stay put.
+                        Button("Update All") { state.updateAll(inApp) }
+                            .buttonStyle(SoftButtonStyle())
+                    }
                     ForEach(inApp) { u in
                         AppsUpdateRow(item: u)
                     }
@@ -1007,6 +1137,11 @@ struct AppsStartupRow: View {
                     .lineLimit(1)
             }
             Spacer()
+            if item.viewOnly == true {
+                Text("View only")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(Theme.muted)
+            } else {
             Toggle("", isOn: Binding(
                 get: { item.enabled },
                 set: { on in
@@ -1020,6 +1155,7 @@ struct AppsStartupRow: View {
             .disabled(!canToggle)
             .opacity(canToggle ? 1 : 0.45)
             .help(canToggle ? "Enable or disable" : "Manage in System Settings → Login Items")
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -1063,60 +1199,47 @@ struct AppsUninstallRow: View {
 
     private var appBytes: Int64 { app.appBytes ?? app.byteSize }
 
-    private var removeBytes: Int64 {
-        alsoRemoveData ? appBytes + (app.leftoverBytes ?? 0) : appBytes
+    private var running: Bool {
+        NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.path == app.path }
     }
 
     private var metaLine: String {
-        let ver = AppMeta.version(app.path) ?? "—"
-        let used = AppMeta.relative(AppMeta.lastUsed(app.path))
-        return "\(ver) · \(ByteFormat.string(appBytes)) app · \(used)"
+        var parts = [AppMeta.version(app.path) ?? "—", ByteFormat.string(appBytes)]
+        if let data = app.leftoverBytes, data > 0 {
+            parts.append("\(alsoRemoveData ? "+" : "")\(ByteFormat.string(data)) data")
+        }
+        return parts.joined(separator: "   ")
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             Image(nsImage: AppMeta.icon(app.path))
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 40, height: 40)
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .frame(width: 32, height: 32)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(app.name)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(Theme.ink)
-                    .lineLimit(1)
-                Text(metaLine)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(Theme.muted)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(metaLine + "  ").foregroundColor(Theme.muted)
+                    if running {
+                        Text("active now").foregroundColor(Theme.ok)
+                    } else {
+                        Text(AppMeta.relative(AppMeta.lastUsed(app.path))).foregroundColor(Theme.muted)
+                    }
+                }
+                .font(.system(size: 11, weight: .medium))
             }
+            .lineLimit(1)
 
             Spacer(minLength: 8)
-
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(ByteFormat.string(appBytes))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(Theme.ink)
-                if alsoRemoveData, (app.leftoverBytes ?? 0) > 0 {
-                    Text("+\(ByteFormat.string(app.leftoverBytes ?? 0)) data")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(Theme.Feature.apps)
-                } else if (app.leftoverBytes ?? 0) > 0 {
-                    Text("\(ByteFormat.string(app.leftoverBytes ?? 0)) data")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(Theme.muted)
-                }
-            }
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(Theme.muted.opacity(0.7))
 
             CheckMark(isOn: isOn, disabled: false, accent: Theme.Feature.apps)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 11)
         .background(selected.contains(app.path) ? Theme.Feature.apps.opacity(0.16) : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(Rectangle())
@@ -1131,6 +1254,7 @@ struct AppsView: View {
 struct AnalyzeView: View {
     @Environment(AppState.self) private var state
     @State private var spin = false
+    @State private var started = false
 
     private var children: [TreeNode] {
         (state.treemap?.children ?? []).sorted { $0.byteSize > $1.byteSize }
@@ -1141,8 +1265,37 @@ struct AnalyzeView: View {
     }
 
     var body: some View {
+        if !started && state.treemap == nil && state.overview == nil {
+            landing
+        } else {
+            explorer
+        }
+    }
+
+    private var landing: some View {
+        VStack(spacing: 24) {
+            GlobeView(style: .dune, size: 230)
+            Text("Every folder has a weight.\nFind the heavy ones.")
+                .font(.system(size: 15, weight: .medium, design: .serif))
+                .multilineTextAlignment(.center)
+                .lineSpacing(6)
+                .foregroundColor(Theme.ink.opacity(0.75))
+            Button {
+                started = true
+                state.analyzeSegment = .map
+                Task { await state.scan() }
+            } label: {
+                Text("Map your disk").frame(minWidth: 200)
+            }
+            .buttonStyle(HeroButtonStyle())
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .pageEnter()
+    }
+
+    private var explorer: some View {
         @Bindable var state = state
-        VStack(alignment: .leading, spacing: 12) {
+        return         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 2) {
                 ForEach(AppState.AnalyzeSegment.allCases) { s in
                     SegmentPill(
@@ -1185,7 +1338,25 @@ struct AnalyzeView: View {
                         analyzeMain
                     }
                 case .large:
-                    ItemTable(items: state.large, selected: $state.selected)
+                    VStack(spacing: 8) {
+                        HStack(spacing: 12) {
+                            Picker("Type", selection: $state.largeKind) {
+                                ForEach(FileKind.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                            .fixedSize()
+                            Toggle("Not changed in over a year", isOn: $state.largeOldOnly)
+                            Spacer()
+                            Text("\(state.filteredLarge.count) files · \(ByteFormat.disk(state.filteredLarge.reduce(0) { $0 + $1.byteSize }))")
+                                .foregroundColor(Theme.muted)
+                                .monospacedDigit()
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        ItemTable(items: state.filteredLarge, selected: $state.selected)
+                        Text("Docker, Ollama and Xcode simulator data is best removed with those tools: docker system df, ollama list, Xcode → Settings → Components.")
+                            .font(.system(size: 11))
+                            .foregroundColor(Theme.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 case .dupes:
                     DupesPane(groups: state.dupes, selected: $state.selected)
                 }
@@ -1197,9 +1368,6 @@ struct AnalyzeView: View {
         .pageEnter()
         .task {
             withAnimation(.linear(duration: 18).repeatForever(autoreverses: false)) { spin = true }
-            if state.treemap == nil || state.overview == nil {
-                await state.scan()
-            }
         }
     }
 
@@ -1228,28 +1396,10 @@ struct AnalyzeView: View {
                                 : .spring(response: 0.4, dampingFraction: 0.85),
                             value: state.busy
                         )
-                    // Jupiter (mole.fit Analyze) — banded warm sphere
-                    Circle()
-                        .fill(
-                            AngularGradient(
-                                colors: [
-                                    Color(red: 0.85, green: 0.72, blue: 0.55),
-                                    Color(red: 0.64, green: 0.42, blue: 0.28),
-                                    Color(red: 0.90, green: 0.82, blue: 0.68),
-                                    Color(red: 0.55, green: 0.38, blue: 0.28),
-                                    Color(red: 0.78, green: 0.58, blue: 0.40),
-                                    Color(red: 0.85, green: 0.72, blue: 0.55),
-                                ],
-                                center: .center
-                            )
-                        )
-                        .frame(width: 56, height: 56)
-                        .overlay(
-                            Circle()
-                                .stroke(Color.white.opacity(0.15), lineWidth: 1)
-                        )
-                        .rotationEffect(.degrees(spin ? 360 : 0))
-                        .shadow(color: Theme.Feature.analyze.opacity(0.45), radius: 12, y: 4)
+                    Image(systemName: Theme.Feature.icon(for: .analyze))
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundColor(Theme.Feature.analyze)
+                        .rotationEffect(.degrees(state.busy && spin ? 12 : 0))
                 }
                 Spacer()
             }
@@ -1285,9 +1435,15 @@ struct AnalyzeView: View {
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundColor(Theme.ink)
                                         .lineLimit(1)
-                                    Text(ByteFormat.disk(child.byteSize))
-                                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                                        .foregroundColor(Theme.muted)
+                                    HStack(spacing: 4) {
+                                        Text(ByteFormat.disk(child.byteSize))
+                                            .foregroundColor(Theme.muted)
+                                        if let g = GrowthLabel.text(child) {
+                                            Text(g).foregroundColor(Dash.amber)
+                                        }
+                                    }
+                                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                                    .help(GrowthLabel.since(state.treemap?.comparedAt))
                                 }
                                 Spacer(minLength: 4)
                                 Image(systemName: "chevron.right")
@@ -1529,6 +1685,11 @@ struct TreemapCanvas: View {
                     Text(ByteFormat.disk(node.byteSize))
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundColor(Theme.ink.opacity(0.7))
+                    if let g = GrowthLabel.text(node) {
+                        Text(g)
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundColor(Theme.ink.opacity(0.85))
+                    }
                 }
                 .padding(12)
             }
@@ -1713,8 +1874,8 @@ struct ItemRow: View {
     var dark = false
     @Environment(AppState.self) private var state
 
-    private var ink: Color { dark ? Theme.Mole.ink : Theme.ink }
-    private var muted: Color { dark ? Theme.Mole.muted : Theme.muted }
+    private var ink: Color { dark ? Theme.Panel.ink : Theme.ink }
+    private var muted: Color { dark ? Theme.Panel.muted : Theme.muted }
 
     private var isOn: Binding<Bool> {
         Binding(
@@ -1731,7 +1892,7 @@ struct ItemRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            CheckMark(isOn: isOn, disabled: blocked, accent: dark ? Theme.Mole.link : Theme.Feature.apps)
+            CheckMark(isOn: isOn, disabled: blocked, accent: dark ? Theme.Panel.link : Theme.Feature.apps)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name)
@@ -1751,10 +1912,10 @@ struct ItemRow: View {
             if item.isCacheLeftover {
                 Text("CACHE")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundColor(dark ? Theme.Mole.ctaInk : Theme.ink)
+                    .foregroundColor(dark ? Theme.Panel.ctaInk : Theme.ink)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
-                    .background(dark ? Theme.Mole.link : Theme.accent)
+                    .background(dark ? Theme.Panel.link : Theme.accent)
                     .clipShape(Capsule())
             }
 
@@ -1772,7 +1933,7 @@ struct ItemRow: View {
         .padding(.vertical, 9)
         .contentShape(Rectangle())
         .background(selected.contains(item.path)
-            ? (dark ? Theme.Mole.link.opacity(0.18) : Theme.accentSoft)
+            ? (dark ? Theme.Panel.link.opacity(0.18) : Theme.accentSoft)
             : Color.clear)
     }
 }
@@ -1804,5 +1965,19 @@ struct EmptyState: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(Theme.line, lineWidth: 1)
         )
+    }
+}
+
+/// "+1.2 GB" for children that grew at least 1 MB since the baseline scan.
+enum GrowthLabel {
+    static func text(_ node: TreeNode) -> String? {
+        guard let g = node.grew, g >= 1_000_000 else { return nil }
+        return "+" + ByteFormat.disk(g)
+    }
+
+    static func since(_ at: Int64?) -> String {
+        guard let at else { return "Growth appears after a second scan of this folder." }
+        let d = Date(timeIntervalSince1970: TimeInterval(at))
+        return "Growth compared with the scan from " + d.formatted(date: .abbreviated, time: .shortened)
     }
 }

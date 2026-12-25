@@ -11,10 +11,22 @@ final class AppState {
     var cleanPhase: CleanPhase = .hero
     var analyzeSegment: AnalyzeSegment = .map
     var analyzeSelectedPath: String?
-    var softwareSegment: SoftwareSegment = .updates
+    var softwareSegment: SoftwareSegment = .uninstall
     var appsSort: AppsSort = .lastUsed
+    var appsSortReversed = false
+    // Changing a filter drops the selection, so a hidden file can never be trashed.
+    var largeKind: FileKind = .all { didSet { selected.removeAll() } }
+    var largeOldOnly = false { didSet { selected.removeAll() } }
+
+    var filteredLarge: [ScanItem] {
+        let yearAgo = (Date().timeIntervalSince1970 - 365 * 86_400) * 1000
+        return large.filter {
+            (largeKind == .all || FileKind(name: $0.name) == largeKind)
+                && (!largeOldOnly || ($0.modifiedAt ?? .infinity) < yearAgo)
+        }
+    }
     var appsQuery = ""
-    var alsoRemoveData = true
+    var alsoRemoveData = false // data is offered in the leftover pop-up instead
     var ignoredUpdateIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "ignoredUpdateIDs") ?? [])
     var showAICleanup: Bool = UserDefaults.standard.object(forKey: "showAICleanup") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showAICleanup, forKey: "showAICleanup") }
@@ -62,7 +74,7 @@ final class AppState {
     var doctorChecks: [DoctorCheck] = []
     var history: [HistoryEntry] = []
 
-    /// Tab order matches mole.fit (Clean → Apps → Optimize → Analyze → Status).
+    /// Sidebar order: Clean → Apps → Optimize → Analyze → Status.
     enum NavSection: String, CaseIterable, Identifiable {
         case clean = "Clean"
         case software = "Software"
@@ -147,9 +159,9 @@ final class AppState {
         var id: String { rawValue }
     }
 
-    /// Primary Software tabs — Mole order: Updates, Startup, Uninstall, then hygiene.
+    /// Primary Software tabs: Updates, Startup, Uninstall, then hygiene.
     static let appsPrimarySegments: [SoftwareSegment] = [
-        .updates, .startup, .uninstall, .caches, .leftovers, .orphans,
+        .uninstall, .updates, .startup, .caches, .leftovers, .orphans,
     ]
 
     enum AppsSort: String, CaseIterable, Identifiable {
@@ -185,7 +197,7 @@ final class AppState {
         case .analyze:
             switch analyzeSegment {
             case .overview, .map: return []
-            case .large: return large
+            case .large: return filteredLarge
             case .dupes: return dupes.flatMap(\.files)
             }
         default:
@@ -219,6 +231,7 @@ final class AppState {
                 $0.name.lowercased().contains(q) || $0.path.lowercased().contains(q)
             }
         }
+        let sorted: [ScanItem] = {
         switch appsSort {
         case .name:
             return list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -233,6 +246,8 @@ final class AppState {
                 (AppMeta.installed($0.path) ?? .distantPast) > (AppMeta.installed($1.path) ?? .distantPast)
             }
         }
+        }()
+        return appsSortReversed ? sorted.reversed() : sorted
     }
 
     /// Prevents stacking scans; bumped on cancel so stale work cannot clear a newer scan's busy flag.
@@ -247,6 +262,7 @@ final class AppState {
         cleanPhase = .hero
         if Permissions.shouldRemindForFullDiskAccess {
             showFullDiskAccessGuide = true
+            return // scanning now would raise a macOS prompt for every protected folder
         }
         do {
             _ = try CLIExecutor.shared.ensureBinary()
@@ -434,6 +450,19 @@ final class AppState {
         }
         .filter { !Safety.isBlocked($0, allowApps: allowApps) }
         let collapsed = collapseNested(Array(Set(paths)))
+        // AI sessions and tool data go to the Trash (restorable); only AI caches are deleted outright.
+        let aiTrashOnly: Set<String> = showAIReview
+            ? Set(aiItems.filter { ($0.category ?? "") != "caches" }.map(\.path)) : []
+        if showAIReview {
+            for item in aiItems where item.kind == "cli" && selected.contains(item.path) {
+                guard let id = item.source else { continue }
+                do {
+                    _ = try await CLIExecutor.shared.run(["ai", "uninstall", id, "--json"], as: AIUninstallResponse.self)
+                } catch {
+                    errorMessage = "Could not uninstall \(item.name): \(error.localizedDescription)"
+                }
+            }
+        }
         let permanent = Safety.usesPermanentDelete(
             isUninstall: allowApps,
             isAnalyze: section == .analyze && !showAIReview
@@ -444,7 +473,7 @@ final class AppState {
         for p in collapsed {
             do {
                 let size = (try? FileManager.default.attributesOfItem(atPath: p)[.size] as? Int64) ?? 0
-                if permanent {
+                if permanent && !aiTrashOnly.contains(p) && !Safety.trashOnly(p) {
                     // Junk/cache only: permanent remove. Uninstall stays on Trash below.
                     try FileManager.default.removeItem(atPath: p)
                 } else {
@@ -470,7 +499,7 @@ final class AppState {
         }
     }
 
-    /// AI moon hint — off the critical path so Clean scan feels instant.
+    /// AI cleanup hint — off the critical path so Clean scan feels instant.
     private func refreshAICleanupHint(token: Int) {
         guard showAICleanup else {
             aiHasData = false
@@ -481,6 +510,52 @@ final class AppState {
             guard token == scanToken else { return }
             aiHasData = det?.hasData ?? false
         }
+    }
+
+    // Clean and AI review share `selected`: it is emptied on the way in and out,
+    // so Clean ticks can never be deleted from the AI screen or the reverse.
+    func openAIReview() {
+        selected = []
+        aiItems = []
+        showAIReview = true
+        Task { await scanAI() }
+    }
+
+    func closeAIReview() {
+        showAIReview = false
+        selected = []
+        selectRecommendedClean()
+    }
+
+    /// Running apps whose caches the scan held back.
+    var cacheHolders: [NSRunningApplication] {
+        let held = Set(cleanItems.filter { $0.explanation?.contains("app running") == true }
+            .map { $0.name.lowercased() })
+        return NSWorkspace.shared.runningApplications.filter { app in
+            app.activationPolicy == .regular
+                && app.bundleIdentifier != Bundle.main.bundleIdentifier
+                && app.bundleIdentifier != "com.apple.finder"
+                && (held.contains(app.bundleIdentifier?.lowercased() ?? "")
+                    || held.contains(app.localizedName?.lowercased() ?? ""))
+        }
+    }
+
+    /// Asks the apps to quit (they may still prompt to save), then rescans.
+    func quitAndRescan(_ apps: [NSRunningApplication]) async {
+        apps.forEach { $0.terminate() }
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        await scan(force: true)
+    }
+
+    var desktopIconsHidden = UserDefaults(suiteName: "com.apple.finder")?.object(forKey: "CreateDesktop") as? Bool == false
+
+    func setDesktopIconsHidden(_ hidden: Bool) {
+        let finder = "com.apple.finder" as CFString
+        CFPreferencesSetAppValue("CreateDesktop" as CFString, hidden ? kCFBooleanFalse : kCFBooleanTrue, finder)
+        CFPreferencesAppSynchronize(finder)
+        // Finder reads the value on launch; macOS restarts it.
+        NSRunningApplication.runningApplications(withBundleIdentifier: finder as String).forEach { $0.forceTerminate() }
+        desktopIconsHidden = hidden
     }
 
     func scanAI() async {
@@ -607,23 +682,39 @@ final class AppState {
             return
         }
         if item.source.contains("homebrew") {
-            let flag = item.source.contains("cask") ? "--cask " : ""
-            let script = "brew upgrade \(flag)\(item.name)"
-            let src = """
-            tell application "Terminal"
-              activate
-              do script "\(script)"
-            end tell
-            """
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            proc.arguments = ["-e", src]
-            try? proc.run()
-            statusLine = "Updating \(item.name)…"
+            updateAll([item])
             return
         }
         if let detail = item.detail, let url = URL(string: detail), url.scheme?.hasPrefix("http") == true {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Runs `brew upgrade` in Terminal for these items, so the user sees progress and prompts.
+    func updateAll(_ items: [UpdateItem]) {
+        // Names reach a shell: allow only Homebrew's own characters.
+        func names(_ source: String) -> [String] {
+            items.filter { $0.source == source }.map(\.name)
+                .filter { $0.range(of: "^[A-Za-z0-9][A-Za-z0-9@._+/-]*$", options: .regularExpression) != nil }
+        }
+        var commands: [String] = []
+        let formulae = names("homebrew-formula"), casks = names("homebrew-cask")
+        if !formulae.isEmpty { commands.append("brew upgrade --formula " + formulae.joined(separator: " ")) }
+        if !casks.isEmpty { commands.append("brew upgrade --cask " + casks.joined(separator: " ")) }
+        guard !commands.isEmpty else { return }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", """
+            tell application "Terminal"
+              activate
+              do script "\(commands.joined(separator: "; "))"
+            end tell
+            """]
+        do {
+            try proc.run()
+            statusLine = "Updating in Terminal…"
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

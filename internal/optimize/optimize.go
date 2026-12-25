@@ -56,12 +56,6 @@ func Catalog() []Action {
 			NeedsSudo: false, DryRunOK: true,
 		},
 		{
-			ID: "quarantine", Title: "Clear Gatekeeper quarantine attrs (Downloads)",
-			Explanation: "Removes com.apple.quarantine from files in Downloads. Review first.",
-			NeedsSudo: false, DryRunOK: true,
-			Command: []string{"xattr", "-cr", "$HOME/Downloads"},
-		},
-		{
 			ID: "quarantinedb", Title: "Clear quarantine event history",
 			Explanation: "Deletes rows from LaunchServices QuarantineEventsV2 (download tracking only).",
 			NeedsSudo: false, DryRunOK: true,
@@ -70,6 +64,27 @@ func Catalog() []Action {
 			ID: "loginitems", Title: "Audit login items",
 			Explanation: "Reports login items / LaunchAgents whose program is missing (no deletes).",
 			NeedsSudo: false, DryRunOK: true,
+		},
+		{
+			ID: "brokenplists", Title: "Trash damaged preference files",
+			Explanation: "Moves preference files that no longer parse to the Trash. The app writes a fresh one.",
+			DryRunOK: true,
+		},
+		{
+			ID: "brokenagents", Title: "Turn off broken background items",
+			Explanation: "Disables your LaunchAgents whose program is gone. Turn them back on under Apps → Startup.",
+			DryRunOK: true,
+		},
+		{
+			ID: "brokenlinks", Title: "Check broken command links",
+			Explanation: "Reports terminal commands that point to a removed program (no deletes).",
+			DryRunOK: true,
+		},
+		{
+			ID: "openwith", Title: "Remove deleted apps from Open With",
+			Explanation: "Drops LaunchServices entries for apps that no longer exist.",
+			DryRunOK: true,
+			Command: []string{"/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-gc"},
 		},
 		{
 			ID: "spotlight", Title: "Rebuild Spotlight index (home)",
@@ -145,6 +160,15 @@ func Run(ids []string, dryRun bool) Result {
 			detail, err = clearQuarantineDB()
 		case "loginitems":
 			detail, err = auditLoginItems()
+		case "brokenplists":
+			home := os.Getenv("HOME")
+			detail, err = trashBrokenPlists(filepath.Join(home, "Library/Preferences"), filepath.Join(home, ".Trash"))
+		case "brokenagents":
+			home := os.Getenv("HOME")
+			detail, err = disableBrokenAgents(filepath.Join(home, "Library/LaunchAgents"), filepath.Join(home, "Library/LaunchAgentsDisabled"))
+		case "brokenlinks":
+			home := os.Getenv("HOME")
+			detail = brokenLinks("/usr/local/bin", "/opt/homebrew/bin", filepath.Join(home, ".local/bin"))
 		case "periodic":
 			a.Status = "skipped"
 			a.Detail = "requires admin — periodic scripts need sudo"
@@ -348,42 +372,117 @@ func clearQuarantineDB() (string, error) {
 	return "quarantine history cleared", nil
 }
 
-func auditLoginItems() (string, error) {
-	home := os.Getenv("HOME")
-	dirs := []string{
-		filepath.Join(home, "Library/LaunchAgents"),
+// brokenAgents returns the launchd plists in dir whose program no longer exists,
+// and how many plists were checked.
+func brokenAgents(dir string) (broken []string, checked int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, 0
 	}
-	missing := 0
-	checked := 0
-	for _, dir := range dirs {
-		entries, err := os.ReadDir(dir)
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".plist") {
+			continue
+		}
+		checked++
+		full := filepath.Join(dir, e.Name())
+		for _, key := range []string{"Program", "ProgramArguments.0"} {
+			out, err := exec.Command("plutil", "-extract", key, "raw", "-o", "-", full).Output()
+			prog := strings.TrimSpace(string(out))
+			if err != nil || prog == "" {
+				continue
+			}
+			// Bare names resolve through PATH, and external drives may be unplugged: neither is proof.
+			if filepath.IsAbs(prog) && !strings.HasPrefix(prog, "/Volumes/") {
+				if _, err := os.Stat(prog); os.IsNotExist(err) {
+					broken = append(broken, full)
+				}
+			}
+			break // launchd runs Program when both are set
+		}
+	}
+	return broken, checked
+}
+
+func auditLoginItems() (string, error) {
+	broken, checked := brokenAgents(filepath.Join(os.Getenv("HOME"), "Library/LaunchAgents"))
+	return itoa(checked) + " agents checked, " + itoa(len(broken)) + " missing binaries", nil
+}
+
+func disableBrokenAgents(dir, disabled string) (string, error) {
+	broken, _ := brokenAgents(dir)
+	if len(broken) == 0 {
+		return "no broken background items", nil
+	}
+	if err := os.MkdirAll(disabled, 0o755); err != nil {
+		return "", err
+	}
+	var names []string
+	for _, p := range broken {
+		dest := filepath.Join(disabled, filepath.Base(p))
+		if _, err := os.Lstat(dest); err == nil {
+			continue // never overwrite an earlier one
+		}
+		_ = exec.Command("launchctl", "unload", p).Run()
+		if err := os.Rename(p, dest); err != nil {
+			return "", err
+		}
+		names = append(names, strings.TrimSuffix(filepath.Base(p), ".plist"))
+	}
+	return "disabled: " + strings.Join(names, ", "), nil
+}
+
+// trashBrokenPlists moves third-party preference files that fail to parse.
+func trashBrokenPlists(dir, trash string) (string, error) {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.plist"))
+	var names []string
+	for _, f := range files {
+		name := filepath.Base(f)
+		if strings.HasPrefix(name, "com.apple.") || strings.HasPrefix(name, ".") {
+			continue
+		}
+		if info, err := os.Lstat(f); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		// A file we may not read would also fail lint: that is not damage.
+		if _, err := os.ReadFile(f); err != nil {
+			continue
+		}
+		if exec.Command("plutil", "-lint", "-s", f).Run() == nil {
+			continue
+		}
+		dest := filepath.Join(trash, time.Now().Format("150405")+"-"+name)
+		if err := os.Rename(f, dest); err != nil {
+			return "", err
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return "no damaged preference files", nil
+	}
+	return "moved to Trash: " + strings.Join(names, ", "), nil
+}
+
+func brokenLinks(dirs ...string) string {
+	var names []string
+	for _, d := range dirs {
+		entries, err := os.ReadDir(d)
 		if err != nil {
 			continue
 		}
 		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".plist") {
+			if e.Type()&os.ModeSymlink == 0 {
 				continue
 			}
-			checked++
-			full := filepath.Join(dir, e.Name())
-			out, err := exec.Command("plutil", "-extract", "ProgramArguments.0", "raw", "-o", "-", full).Output()
-			prog := strings.TrimSpace(string(out))
-			if err != nil || prog == "" {
-				out2, err2 := exec.Command("plutil", "-extract", "Program", "raw", "-o", "-", full).Output()
-				if err2 != nil {
-					continue
-				}
-				prog = strings.TrimSpace(string(out2))
-			}
-			if prog == "" {
-				continue
-			}
-			if _, err := os.Stat(prog); err != nil {
-				missing++
+			p := filepath.Join(d, e.Name())
+			if _, err := os.Stat(p); os.IsNotExist(err) {
+				names = append(names, p)
 			}
 		}
 	}
-	return itoa(checked) + " agents checked, " + itoa(missing) + " missing binaries", nil
+	if len(names) == 0 {
+		return "no broken command links"
+	}
+	return itoa(len(names)) + " broken: " + strings.Join(names, ", ")
 }
 
 func itoa(n int) string {

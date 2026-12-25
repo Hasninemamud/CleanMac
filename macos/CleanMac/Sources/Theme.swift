@@ -2,57 +2,45 @@ import SwiftUI
 import AppKit
 
 enum Theme {
-    /// Cream (light) / chocolate (dark) — flipped by the sun toggle.
+    /// Graphite (dark) / warm off-white (light) — flipped by the toolbar toggle.
     static var useDark: Bool = UserDefaults.standard.object(forKey: "appearanceDark") as? Bool ?? true
 
-    // Dark: mole.fit navy charcoal. Light: warm cream (optional toggle).
+    // Workbench: neutral graphite or paper, one safety-orange accent.
     static var bg: Color {
-        useDark ? Color(red: 0.102, green: 0.110, blue: 0.133) : Color(red: 0.992, green: 0.973, blue: 0.890)
+        useDark ? Color(red: 0.110, green: 0.110, blue: 0.118) : Color(red: 0.969, green: 0.961, blue: 0.941)
     }
     static var rail: Color {
-        useDark ? Color(red: 0.090, green: 0.096, blue: 0.114) : Color(red: 0.980, green: 0.953, blue: 0.855)
+        useDark ? Color(red: 0.086, green: 0.086, blue: 0.094) : Color(red: 0.929, green: 0.918, blue: 0.890)
     }
     static var surface: Color {
-        useDark ? Color(red: 0.133, green: 0.141, blue: 0.165) : Color(red: 1.0, green: 0.995, blue: 0.975)
+        useDark ? Color.white.opacity(0.055) : Color.white
     }
     static var surface2: Color {
-        useDark ? Color(red: 0.157, green: 0.165, blue: 0.192) : Color(red: 0.965, green: 0.930, blue: 0.820)
+        useDark ? Color.white.opacity(0.10) : Color(red: 0.937, green: 0.929, blue: 0.906)
     }
     static var ink: Color {
-        useDark ? Color(red: 0.96, green: 0.96, blue: 0.97) : Color(red: 0.220, green: 0.145, blue: 0.100)
+        useDark ? Color(red: 0.95, green: 0.95, blue: 0.94) : Color(red: 0.11, green: 0.11, blue: 0.12)
     }
     static var muted: Color {
-        useDark ? Color(red: 0.58, green: 0.60, blue: 0.66) : Color(red: 0.420, green: 0.320, blue: 0.240)
+        useDark ? Color(red: 0.60, green: 0.60, blue: 0.62) : Color(red: 0.42, green: 0.42, blue: 0.44)
     }
     static var line: Color {
-        useDark ? Color.white.opacity(0.08) : Color(red: 0.220, green: 0.145, blue: 0.100).opacity(0.12)
+        useDark ? Color.white.opacity(0.08) : Color.black.opacity(0.09)
     }
-    static var accent: Color { Color(red: 0.83, green: 0.36, blue: 0.28) } // terracotta
-    static var accentSoft: Color { accent.opacity(0.18) }
-    static var ok: Color { Color(red: 0.42, green: 0.58, blue: 0.48) }
-    static var warn: Color { Color(red: 0.85, green: 0.66, blue: 0.35) }
-    static var danger: Color { Color(red: 0.83, green: 0.36, blue: 0.28) }
-    /// Sandy primary CTA (dark Scan Mac) / terracotta fill when light.
-    static var ctaFill: Color {
-        useDark ? Color.white : Color(red: 0.83, green: 0.36, blue: 0.28)
-    }
-    static var ctaInk: Color {
-        useDark ? Color(red: 0.12, green: 0.13, blue: 0.16) : Color.white
-    }
-    static var footerBar: Color {
-        useDark ? Color(red: 0.118, green: 0.125, blue: 0.150) : Color(red: 0.925, green: 0.870, blue: 0.755)
-    }
+    static var accent: Color { Color(red: 1.0, green: 0.42, blue: 0.17) } // safety orange #FF6B2C
+    static var reviewTint: Color { Color(red: 0.55, green: 0.69, blue: 0.90) }
+    static var accentSoft: Color { accent.opacity(0.16) }
+    static var ok: Color { Color(red: 0.30, green: 0.69, blue: 0.43) }
+    static var warn: Color { Color(red: 0.95, green: 0.68, blue: 0.20) }
+    static var danger: Color { Color(red: 0.89, green: 0.27, blue: 0.24) }
+    static var ctaFill: Color { accent }
+    static var ctaInk: Color { Color.white }
+    static var footerBar: Color { rail }
 
-    /// Inverted nav pill (mole.fit): white selected tab on dark track.
-    static var navTrack: Color {
-        useDark ? Color.white.opacity(0.07) : Color.white.opacity(0.55)
-    }
-    static var navSelectedFill: Color {
-        useDark ? Color.white : Color.white
-    }
-    static var navSelectedInk: Color {
-        useDark ? Color(red: 0.12, green: 0.13, blue: 0.16) : Color(red: 0.22, green: 0.15, blue: 0.10)
-    }
+    /// Sidebar selection: tinted row, accent label.
+    static var navTrack: Color { surface2 }
+    static var navSelectedFill: Color { accentSoft }
+    static var navSelectedInk: Color { ink }
 
     enum Radius {
         static let sm: CGFloat = 10
@@ -87,8 +75,8 @@ enum Theme {
         static let atmosphere = Animation.easeInOut(duration: 4.2).repeatForever(autoreverses: true)
     }
 
-    /// Aliases so existing Mole.* call sites track cream/chocolate.
-    enum Mole {
+    /// Shared panel tokens for sheets and overlays.
+    enum Panel {
         static var bg: Color { Theme.bg }
         static var rail: Color { Theme.rail }
         static var surface: Color { Theme.surface }
@@ -96,18 +84,28 @@ enum Theme {
         static var ink: Color { Theme.ink }
         static var muted: Color { Theme.muted }
         static var line: Color { Theme.line }
-        static var link: Color { Theme.useDark ? Color(red: 0.75, green: 0.62, blue: 0.45) : Color(red: 0.35, green: 0.25, blue: 0.18) }
+        static var link: Color { Theme.accent }
         static var cta: Color { Theme.ctaFill }
         static var ctaInk: Color { Theme.ctaInk }
     }
 
-    /// Planet icon accents (nav dots) — page chrome is shared cream/chocolate.
+    /// Section tints (icons, charts) and tool icons.
     enum Feature {
-        static let clean = Color(red: 0.45, green: 0.62, blue: 0.78)     // Earth
-        static let apps = Color(red: 0.82, green: 0.38, blue: 0.30)       // Mars
-        static let analyze = Color(red: 0.72, green: 0.58, blue: 0.42)    // Jupiter
-        static let optimize = Color(red: 0.72, green: 0.70, blue: 0.66)   // Mercury
-        static let status = Color(red: 0.88, green: 0.72, blue: 0.28)     // Sun
+        static let clean = Color(red: 1.0, green: 0.42, blue: 0.17)      // orange
+        static let apps = Color(red: 0.95, green: 0.62, blue: 0.20)       // amber
+        static let analyze = Color(red: 0.25, green: 0.65, blue: 0.63)    // teal
+        static let optimize = Color(red: 0.45, green: 0.55, blue: 0.85)   // steel blue
+        static let status = Color(red: 0.36, green: 0.72, blue: 0.42)     // gauge green
+
+        static func icon(for section: AppState.NavSection) -> String {
+            switch section {
+            case .clean: return "sparkles"
+            case .software: return "shippingbox"
+            case .analyze: return "magnifyingglass"
+            case .optimize: return "wrench.adjustable"
+            case .status: return "gauge.with.dots.needle.67percent"
+            }
+        }
 
         static func accent(for section: AppState.NavSection) -> Color {
             switch section {
@@ -138,38 +136,9 @@ enum Theme {
 
 // MARK: - Atmosphere / panels
 
-/// Soft cream/chocolate canvas with a faint section accent wash.
-struct PlanetCanvas: View {
-    let section: AppState.NavSection
-    @State private var drift = false
-
-    var body: some View {
-        let accent = Theme.Feature.accent(for: section)
-        let wash = Theme.useDark ? 0.05 : 0.06
-        ZStack {
-            Theme.bg
-            RadialGradient(
-                colors: [accent.opacity(drift ? wash : wash * 0.4), .clear],
-                center: UnitPoint(x: drift ? 0.78 : 0.68, y: drift ? 0.22 : 0.32),
-                startRadius: 40,
-                endRadius: 420
-            )
-            LinearGradient(
-                colors: [
-                    Theme.useDark ? Color.white.opacity(0.03) : Color.white.opacity(0.35),
-                    .clear,
-                    Theme.useDark ? Color.black.opacity(0.18) : Color(red: 0.22, green: 0.14, blue: 0.10).opacity(0.04),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-        .animation(.easeInOut(duration: 0.35), value: section)
-        .animation(.easeInOut(duration: 0.35), value: Theme.useDark)
-        .onAppear {
-            withAnimation(Theme.Motion.atmosphere) { drift = true }
-        }
-    }
+/// Flat workbench canvas.
+struct WorkbenchCanvas: View {
+    var body: some View { Theme.bg }
 }
 
 struct GlassPanelModifier: ViewModifier {
@@ -261,7 +230,7 @@ struct BrandLogo: View {
                     .overlay {
                         Text("C")
                             .font(.system(size: size * 0.42, weight: .bold))
-                            .foregroundColor(Theme.Mole.ctaInk)
+                            .foregroundColor(Theme.Panel.ctaInk)
                     }
             }
         }
@@ -337,99 +306,55 @@ struct SegmentPill: View {
     var accent: Color? = nil
     var namespace: Namespace.ID? = nil
     var matchID: String = "segmentPill"
-    /// mole.fit main nav: white selected pill, muted labels, planet dot when idle.
-    var moleNav = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let accent, !selected || !moleNav {
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [accent.opacity(0.95), accent.opacity(0.55)],
-                                center: .topLeading,
-                                startRadius: 0,
-                                endRadius: 8
-                            )
-                        )
-                        .frame(width: moleNav ? 8 : 10, height: moleNav ? 8 : 10)
-                        .overlay(Circle().stroke(Color.white.opacity(Theme.useDark ? 0.15 : 0.35), lineWidth: 0.5))
+                if let accent {
+                    Circle().fill(accent).frame(width: 7, height: 7)
                 }
                 Text(title)
-                    .font(.system(size: moleNav ? 13 : 12, weight: selected ? .semibold : .medium))
-                    .foregroundColor(labelColor)
+                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                    .foregroundColor(selected ? Theme.ink : Theme.muted)
             }
-            .padding(.horizontal, moleNav ? 14 : 12)
-            .padding(.vertical, moleNav ? 8 : 7)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
             .background {
                 if selected { pillFill }
             }
-            .scaleEffect(selected ? 1 : 0.98)
         }
         .buttonStyle(.plain)
         .animation(Theme.Motion.snappy, value: selected)
     }
 
-    private var labelColor: Color {
-        if moleNav {
-            return selected ? Theme.navSelectedInk : Theme.muted
-        }
-        return selected ? Theme.ink : Theme.muted
-    }
-
     @ViewBuilder
     private var pillFill: some View {
-        let fill = moleNav ? Theme.navSelectedFill : (Theme.useDark ? Color.white.opacity(0.10) : Color.white)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         if let namespace {
-            Capsule()
-                .fill(fill)
-                .shadow(color: Color.black.opacity(moleNav ? 0.12 : (Theme.useDark ? 0.25 : 0.06)), radius: moleNav ? 4 : 6, y: 1)
-                .matchedGeometryEffect(id: matchID, in: namespace)
+            shape.fill(Theme.surface2).matchedGeometryEffect(id: matchID, in: namespace)
         } else {
-            Capsule()
-                .fill(fill)
-                .shadow(color: Color.black.opacity(moleNav ? 0.12 : (Theme.useDark ? 0.25 : 0.06)), radius: moleNav ? 4 : 6, y: 1)
+            shape.fill(Theme.surface2)
         }
     }
 }
 
-/// Idle Clean hero — gray pill (mole.fit pre-scan).
-struct MoleScanMacButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundColor(Color.white.opacity(configuration.isPressed ? 0.45 : 0.55))
-            .padding(.horizontal, 36)
-            .padding(.vertical, 14)
-            .background(Color.white.opacity(configuration.isPressed ? 0.14 : 0.18))
-            .clipShape(Capsule())
-            .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(Theme.Motion.press, value: configuration.isPressed)
-    }
-}
-
-/// Large white CTA on Clean hero (mole.fit).
-struct MoleHeroButtonStyle: ButtonStyle {
+/// Large primary button on the Clean hero.
+struct HeroButtonStyle: ButtonStyle {
     var disabled = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundColor(disabled ? Theme.muted : Theme.ctaInk)
-            .padding(.horizontal, 42)
-            .padding(.vertical, 14)
-            .background(
-                Theme.ctaFill.opacity(disabled ? 0.35 : (configuration.isPressed ? 0.92 : 1))
-            )
-            .clipShape(Capsule())
-            .shadow(color: Color.black.opacity(disabled ? 0 : 0.18), radius: 16, y: 6)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundColor(Theme.bg)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 12)
+            .background(Capsule().fill(Theme.ink.opacity(disabled ? 0.35 : (configuration.isPressed ? 0.85 : 1))))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(Theme.Motion.press, value: configuration.isPressed)
     }
 }
+
 
 struct SafetyBadge: View {
     let safety: String

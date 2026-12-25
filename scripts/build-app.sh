@@ -67,8 +67,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# A fixed certificate keeps the app's identity across rebuilds, so macOS keeps the
+# permissions you granted. Ad-hoc ("-") signing changes identity every build.
+# Set CLEANMAC_SIGN_IDENTITY to choose one, or to "-" to force ad-hoc.
+IDENTITY="${CLEANMAC_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' 'NF>1{print $2; exit}')}"
+IDENTITY="${IDENTITY:--}"
+
 # Seal Info.plist + resources. Incomplete signature + quarantine → "damaged" dialog.
-codesign --force --deep --sign - "$APP" 2>/dev/null || codesign --force --sign - "$APP"
+codesign --force --deep --sign "$IDENTITY" "$APP"
 xattr -cr "$APP" 2>/dev/null || true
 codesign --verify --verbose=2 "$APP" 2>&1 | head -5 || true
 
@@ -79,6 +85,6 @@ if [[ "${CLEANMAC_SKIP_APPS_INSTALL:-}" != "1" ]]; then
   APPS_DEST="/Applications/CleanMac.app"
   ditto "$APP" "$APPS_DEST"
   xattr -cr "$APPS_DEST" 2>/dev/null || true
-  codesign --force --deep --sign - "$APPS_DEST" 2>/dev/null || codesign --force --sign - "$APPS_DEST"
+  codesign --force --deep --sign "$IDENTITY" "$APPS_DEST"
   echo "Installed $APPS_DEST (v${VERSION})"
 fi

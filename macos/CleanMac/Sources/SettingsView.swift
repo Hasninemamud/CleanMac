@@ -43,7 +43,7 @@ struct SettingsView: View {
         }
         .background(
             ZStack {
-                Theme.Mole.bg
+                Theme.Panel.bg
                 RadialGradient(
                     colors: [Theme.accent.opacity(0.10), .clear],
                     center: UnitPoint(x: 0.9, y: 0.1),
@@ -75,7 +75,11 @@ struct SettingsView: View {
 
             Divider().overlay(Theme.line)
 
-            Toggle("Keep display awake", isOn: Binding(
+            Toggle("Hide desktop icons (restarts Finder)", isOn: Binding(
+                    get: { state.desktopIconsHidden },
+                    set: { state.setDesktopIconsHidden($0) }
+                ))
+                Toggle("Keep display awake", isOn: Binding(
                 get: { state.keepAwake },
                 set: { _ in state.toggleKeepAwake() }
             ))
