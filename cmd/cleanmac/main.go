@@ -25,7 +25,7 @@ import (
 	"github.com/Hasninemamud/CleanMac/internal/whitelist"
 )
 
-const version = "2.2.17"
+const version = "2.2.18"
 
 func main() {
 	if len(os.Args) < 2 {
