@@ -25,7 +25,7 @@ import (
 	"github.com/Hasninemamud/CleanMac/internal/whitelist"
 )
 
-const version = "2.2.16"
+const version = "2.2.17"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -57,6 +57,8 @@ func main() {
 		runAI(args)
 	case "status":
 		runStatus(args)
+	case "net":
+		runNet(args)
 	case "whitelist":
 		runWhitelist(args)
 	case "history":
@@ -86,6 +88,8 @@ Usage:
   cleanmac analyze overview|large|dupes|treemap --json
   cleanmac optimize [--dry-run] [--id dns,finder] --json
   cleanmac ai detect|scan --json
+  cleanmac ai uninstall <tool-id> --json
+  cleanmac net speedtest|apps|devices --json
   cleanmac status --json
   cleanmac whitelist list|add|remove --json
   cleanmac history --json
@@ -169,6 +173,17 @@ func runPurge(args []string) {
 }
 
 func runApps(args []string) {
+	if len(args) > 0 && args[0] == "leftovers" {
+		fs := flag.NewFlagSet("leftovers", flag.ExitOnError)
+		name := fs.String("name", "", "removed app name")
+		bid := fs.String("bundle-id", "", "removed app bundle id")
+		_ = fs.Parse(filterFlags(args[1:]))
+		if *name == "" {
+			jsonout.Fail(fmt.Errorf("apps leftovers requires --name"))
+		}
+		outJSON(map[string]any{"items": apps.Leftovers(*name, *bid)})
+		return
+	}
 	quick := false
 	for _, a := range args {
 		if a == "--quick" {
@@ -244,7 +259,9 @@ func runAnalyze(args []string) {
 		fs := flag.NewFlagSet("treemap", flag.ExitOnError)
 		root := fs.String("path", fsutil.HomeDir(), "folder to map")
 		_ = fs.Parse(filterFlags(rest))
-		outJSON(disk.Treemap(*root, 80))
+		node := disk.Treemap(*root, 80)
+		disk.TrackGrowth(&node)
+		outJSON(node)
 	default:
 		jsonout.Fail(fmt.Errorf("unknown analyze subcommand: %s", sub))
 	}
@@ -267,8 +284,18 @@ func runAI(args []string) {
 			"items":          items,
 			"defaultChecked": ai.DefaultChecked(items),
 		})
+	case "uninstall":
+		if len(args) < 2 {
+			jsonout.Fail(fmt.Errorf("ai uninstall <tool-id>"))
+		}
+		ran, err := ai.Uninstall(args[1])
+		if err != nil {
+			jsonout.Fail(err)
+		}
+		oplog.Append("ai-uninstall", []string{args[1]}, 0, ran)
+		outJSON(map[string]any{"id": args[1], "result": ran})
 	default:
-		jsonout.Fail(fmt.Errorf("ai requires detect|scan"))
+		jsonout.Fail(fmt.Errorf("ai requires detect|scan|uninstall"))
 	}
 }
 
@@ -292,6 +319,23 @@ func runOptimize(args []string) {
 		oplog.Append("optimize", done, 0, strings.Join(done, ","))
 	}
 	outJSON(res)
+}
+
+func runNet(args []string) {
+	sub := ""
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	switch sub {
+	case "speedtest":
+		outJSON(status.SpeedTest())
+	case "apps":
+		outJSON(map[string]any{"items": status.TrafficByApp()})
+	case "devices":
+		outJSON(map[string]any{"items": status.DeviceBatteries()})
+	default:
+		jsonout.Fail(fmt.Errorf("net requires speedtest|apps|devices"))
+	}
 }
 
 func runStatus(args []string) {

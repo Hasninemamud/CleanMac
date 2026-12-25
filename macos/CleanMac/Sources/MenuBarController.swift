@@ -432,13 +432,13 @@ private struct MenuBarPopoverView: View {
         return LazyVGrid(columns: cols, spacing: 8) {
             miniCard(
                 icon: "cpu", title: "CPU", tint: cpu > 70 ? PopDash.amber : PopDash.green,
-                badge: estTemp(cpu), primary: pct(cpu),
+                badge: shortChip(m), primary: pct(cpu),
                 footer: "\((m.thermal ?? "normal").lowercased()) · Load \(loadText(m))/\(m.numCPU)",
                 history: histCPU, chart: .bars
             )
             miniCard(
                 icon: "square.3.layers.3d", title: "GPU", tint: PopDash.amber,
-                badge: estTemp(gpu), primary: pct(gpu),
+                badge: shortChip(m), primary: pct(gpu),
                 footer: gpuFooter(m, gpu: gpu),
                 history: histGPU, chart: .line
             )
@@ -462,8 +462,8 @@ private struct MenuBarPopoverView: View {
             )
             miniCard(
                 icon: "thermometer.medium", title: "Thermal", tint: thermalTint,
-                badge: m.thermal ?? "Normal", primary: estTemp(cpu),
-                footer: "GPU \(estTemp(gpu)) · \(shortChip(m))",
+                badge: "Thermal", primary: m.thermal ?? "Normal",
+                footer: shortChip(m),
                 history: [min(cpu / 100, 1)], chart: .bar
             )
         }
@@ -826,9 +826,6 @@ private struct MenuBarPopoverView: View {
     private func loadText(_ m: StatusSnapshot) -> String {
         guard let a = m.loadAvg, a.count >= 1 else { return "—" }
         return String(format: "%.1f", a[0])
-    }
-    private func estTemp(_ pct: Double) -> String {
-        "\(40 + Int((pct / 100) * 35))°C"
     }
     private func shortChip(_ m: StatusSnapshot) -> String {
         let c = m.chip ?? ""

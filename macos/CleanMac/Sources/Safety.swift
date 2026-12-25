@@ -60,6 +60,12 @@ enum Safety {
         safety != "blocked" && !isBlocked(path, allowApps: allowApps)
     }
 
+    /// Items that may not come back: moved to the Trash even from Clean. Mirrors junk/extra.go.
+    static func trashOnly(_ path: String) -> Bool {
+        ["/com.apple.mail/Data/Library/Mail Downloads/", "/com.apple.wallpaper/aerials/videos/",
+         "/Developer/CoreSimulator/Devices/"].contains { path.contains($0) }
+    }
+
     /// Junk/cache cleanup permanently removes. Uninstall and Analyze keep Trash for recoverability.
     static func usesPermanentDelete(isUninstall: Bool, isAnalyze: Bool) -> Bool {
         !isUninstall && !isAnalyze

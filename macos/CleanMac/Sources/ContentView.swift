@@ -9,19 +9,24 @@ struct ContentView: View {
     var body: some View {
         @Bindable var state = state
         VStack(spacing: 0) {
-            topBar
-            if !selfContainedSection {
-                pageHead
-            }
+            // Review screens take the whole window.
+            if !reviewing { tabBar } else { Color.clear.frame(height: 8) }
             content
-            if !selfContainedSection, !state.selected.isEmpty {
+            // Lists without their own delete bar.
+            if !state.selected.isEmpty, needsSelectionDock {
                 selectionDock
             }
         }
         .frame(minWidth: 920, idealWidth: 1020, maxWidth: 1280,
                minHeight: 600, idealHeight: 680, maxHeight: 900)
-        .background(PlanetCanvas(section: state.section))
-        .overlay(alignment: .topTrailing) { windowChrome }
+        .background {
+            ZStack {
+                backdrop
+                if state.appearanceDark { Starfield() }
+            }
+            .ignoresSafeArea()
+        }
+        .overlay(alignment: .topTrailing) { if !reviewing { windowChrome } }
         .preferredColorScheme(state.appearanceDark ? .dark : .light)
         .id(state.appearanceTick)
         .animation(Theme.Motion.section, value: state.section)
@@ -64,11 +69,13 @@ struct ContentView: View {
             Button("Open System Settings") {
                 Permissions.openFullDiskAccessSettings()
             }
-            Button("Don't ask again", role: .cancel) {
+            Button("Scan without it") {
                 Permissions.suppressFullDiskAccessReminder()
+                Task { await state.runCleanScanFromHero() }
             }
+            Button("Not now", role: .cancel) {}
         } message: {
-            Text("To scan all caches without macOS asking every time, add CleanMac in System Settings → Privacy & Security → Full Disk Access, then turn it on. You only need to do this once.")
+            Text("To scan all caches without macOS asking every time, add CleanMac in System Settings → Privacy & Security → Full Disk Access, then turn it on, reopen CleanMac and scan. You only need to do this once.")
         }
         .onAppear {
             Theme.useDark = state.appearanceDark
@@ -76,53 +83,63 @@ struct ContentView: View {
         }
     }
 
-    private var topBar: some View {
-        ZStack {
-            Theme.rail
-                .animation(.easeInOut(duration: 0.3), value: state.section)
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                HStack(spacing: 10) {
-                    BrandLogo(size: 24)
-                    HStack(spacing: 2) {
-                        ForEach(AppState.NavSection.allCases) { s in
-                            SegmentPill(
-                                title: s.navLabel,
-                                selected: state.section == s,
-                                accent: Theme.Feature.accent(for: s),
-                                namespace: navNS,
-                                matchID: "mainNav",
-                                moleNav: true
-                            ) {
-                                if state.section != s {
-                                    state.stop()
-                                }
-                                withAnimation(Theme.Motion.snappy) {
-                                    state.section = s
-                                    state.selected.removeAll()
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(.leading, 10)
-                .padding(.trailing, 6)
-                .padding(.vertical, 5)
-                .background(
-                    Capsule()
-                        .fill(Theme.navTrack)
-                        .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
-                )
-                .animation(Theme.Motion.snappy, value: state.section)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 10)
-        }
-        .frame(height: 58)
+    private var reviewing: Bool {
+        state.section == .clean && (state.cleanPhase == .review || state.showAIReview)
     }
 
-    /// Settings + theme toggle (mole.fit: moon top-right).
+    /// One deep tint per screen.
+    private var backdrop: LinearGradient {
+        let pair: (Color, Color)
+        switch state.section {
+        case .clean: pair = (Color(red: 0.14, green: 0.17, blue: 0.27), Color(red: 0.11, green: 0.12, blue: 0.18))
+        case .software: pair = (Color(red: 0.22, green: 0.12, blue: 0.12), Color(red: 0.14, green: 0.09, blue: 0.10))
+        case .optimize: pair = (Color(red: 0.16, green: 0.14, blue: 0.27), Color(red: 0.11, green: 0.10, blue: 0.17))
+        case .analyze: pair = (Color(red: 0.26, green: 0.16, blue: 0.08), Color(red: 0.16, green: 0.11, blue: 0.09))
+        case .status: pair = (Color(red: 0.24, green: 0.19, blue: 0.08), Color(red: 0.15, green: 0.12, blue: 0.08))
+        }
+        return LinearGradient(colors: state.appearanceDark ? [pair.0, pair.1] : [Theme.bg, Theme.bg],
+                              startPoint: .top, endPoint: .bottom)
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 2) {
+            BrandLogo(size: 22)
+                .padding(.horizontal, 6)
+            ForEach(AppState.NavSection.allCases) { s in
+                let selected = state.section == s
+                Button {
+                    if state.section != s { state.stop() }
+                    withAnimation(Theme.Motion.snappy) {
+                        state.section = s
+                        state.selected.removeAll()
+                    }
+                } label: {
+                    Text(s.navLabel)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(selected ? Theme.bg : Theme.muted)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 7)
+                        .background {
+                            if selected {
+                                Capsule().fill(Theme.ink)
+                                    .matchedGeometryEffect(id: "tabSel", in: navNS)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Theme.navTrack.opacity(0.7))
+        .clipShape(Capsule())
+        .frame(maxWidth: .infinity)
+        .padding(.top, 14)
+        .padding(.bottom, 2)
+    }
+
+    /// Settings + theme toggle, top-right.
     private var windowChrome: some View {
         HStack(spacing: 10) {
             if state.busy, !hideStatusOnHero, state.section != .clean {
@@ -133,7 +150,7 @@ struct ContentView: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(Theme.muted)
                     .lineLimit(1)
-                    .frame(maxWidth: 100, alignment: .trailing)
+                    .frame(maxWidth: 90, alignment: .trailing)
             }
             Button {
                 state.showSettings = true
@@ -150,8 +167,9 @@ struct ContentView: View {
                     state.appearanceDark.toggle()
                 }
             } label: {
-                MoonGlobeView(diameter: 26)
-                    .opacity(state.appearanceDark ? 1 : 0.55)
+                Image(systemName: state.appearanceDark ? "sun.max" : "moon")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(Theme.muted.opacity(0.85))
             }
             .buttonStyle(.plain)
             .help(state.appearanceDark ? "Light theme" : "Dark theme")
@@ -166,41 +184,6 @@ struct ContentView: View {
 
     private var cleanHeroLayout: Bool {
         state.section == .clean && state.cleanPhase == .hero
-    }
-
-    private var pageHead: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(pageTitle)
-                    .font(Theme.Typeface.title())
-                    .foregroundColor(Theme.ink)
-                Text(pageSubtitle)
-                    .font(Theme.Typeface.body(12))
-                    .foregroundColor(Theme.muted)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 12)
-            if state.section == .status {
-                Button(state.keepAwake ? "Allow sleep" : "Keep awake") {
-                    state.toggleKeepAwake()
-                }
-                .buttonStyle(SoftButtonStyle())
-                Button("Clean screen") { state.showCleanScreen = true }
-                    .buttonStyle(SoftButtonStyle())
-            }
-            if state.busy {
-                Button("Stop") { state.stop() }
-                    .buttonStyle(SoftButtonStyle())
-            }
-            Button(scanLabel) {
-                Task { await state.scan() }
-            }
-            .buttonStyle(PrimaryButtonStyle(disabled: state.busy))
-            .disabled(state.busy)
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
     }
 
     @ViewBuilder
@@ -220,16 +203,18 @@ struct ContentView: View {
             removal: .opacity.combined(with: .move(edge: .leading)).combined(with: .scale(scale: 0.99))
         ))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: cleanHeroLayout ? .center : .topLeading)
-        .padding(.horizontal, cleanHeroLayout ? 0 : (selfContainedSection ? 28 : 22))
-        .padding(.top, cleanHeroLayout ? 0 : (selfContainedSection ? 18 : 0))
-        .padding(.bottom, cleanHeroLayout ? 0 : (selfContainedSection ? 18 : 14))
+        .padding(.horizontal, cleanHeroLayout ? 0 : 24)
+        .padding(.top, cleanHeroLayout ? 0 : 14)
+        .padding(.bottom, cleanHeroLayout ? 0 : 14)
         .animation(Theme.Motion.section, value: state.section)
     }
 
-    private var selfContainedSection: Bool {
-        state.section == .clean || state.section == .software
-            || state.section == .optimize || state.section == .analyze
-            || state.section == .status
+    private var needsSelectionDock: Bool {
+        switch state.section {
+        case .analyze: return true
+        case .software: return [.caches, .leftovers, .orphans].contains(state.softwareSegment)
+        default: return false
+        }
     }
 
     private var selectionDock: some View {
@@ -258,39 +243,6 @@ struct ContentView: View {
             Rectangle()
                 .fill(Theme.Feature.accent(for: state.section).opacity(0.28))
                 .frame(height: 1)
-        }
-    }
-
-    private var pageTitle: String { state.section.rawValue }
-
-    private var pageSubtitle: String {
-        switch state.section {
-        case .clean: return "Caches, logs, installers, artifacts — review before permanent delete"
-        case .software: return "Updates, startup, uninstall, caches and leftovers"
-        case .analyze: return "Disk map, treemap drill-down, large files, duplicates"
-        case .optimize: return "Maintenance catalog — preview, then confirm"
-        case .status: return "Live meters · menu bar HUD · utilities"
-        }
-    }
-
-    private var scanLabel: String {
-        switch state.section {
-        case .clean: return "Scan"
-        case .software:
-            switch state.softwareSegment {
-            case .updates: return "Check updates"
-            case .startup: return "Scan startup"
-            default: return "Scan software"
-            }
-        case .analyze:
-            switch state.analyzeSegment {
-            case .overview: return "Scan disk map"
-            case .map: return "Scan folder"
-            case .large: return "Scan ≥50 MB"
-            case .dupes: return "Find duplicates"
-            }
-        case .optimize: return "Preview"
-        case .status: return "Refresh"
         }
     }
 }

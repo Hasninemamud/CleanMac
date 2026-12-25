@@ -13,6 +13,7 @@ struct CleanMacApp: App {
                 .onAppear {
                     Theme.useDark = state.appearanceDark
                     MenuBarController.shared.install(state: state)
+                    AppRemovalWatcher.shared.start()
                 }
         }
         .defaultSize(width: 1020, height: 680)

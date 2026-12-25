@@ -1,6 +1,7 @@
 import Foundation
 import Darwin
 import AppKit
+import SwiftUI
 
 struct ScanItem: Identifiable, Codable, Hashable {
     var id: String { path }
@@ -42,6 +43,74 @@ struct CleanCategory: Identifiable {
     var blurb: String {
         items.first?.explanation
             ?? "Review items before permanently deleting."
+    }
+}
+
+/// Review-list sections, in display order. Keys are the category labels from junk.go.
+enum CleanSection: Int, CaseIterable, Identifiable {
+    case apps, developer, ai, system, trash
+
+    var id: Int { rawValue }
+
+    init(category: String) {
+        switch category {
+        case "Developer": self = .developer
+        case "AI tools": self = .ai
+        case "System caches", "System Data", "Temporary": self = .system
+        case "Trash": self = .trash
+        default: self = .apps
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .apps: return Color(red: 0.98, green: 0.52, blue: 0.24)
+        case .developer: return Color(red: 0.45, green: 0.70, blue: 0.98)
+        case .ai: return Color(red: 0.76, green: 0.55, blue: 0.96)
+        case .system: return Color(red: 0.36, green: 0.80, blue: 0.62)
+        case .trash: return Color(red: 0.96, green: 0.76, blue: 0.30)
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .apps: return "Apps & Logs"
+        case .developer: return "Developer"
+        case .ai: return "AI Tools"
+        case .system: return "System"
+        case .trash: return "Trash"
+        }
+    }
+
+    var note: String {
+        switch self {
+        case .apps: return "App and browser caches and logs. Apps rebuild caches as needed."
+        case .developer: return "Build and package caches. The next build may take longer."
+        case .ai: return "Caches of AI apps. Chats are reviewed in AI Cleanup."
+        case .system: return "System and temporary files. Look before removing."
+        case .trash: return "Files you already threw away. Emptying cannot be undone."
+        }
+    }
+}
+
+/// Type filter for the large-file list, by extension.
+enum FileKind: String, CaseIterable, Identifiable {
+    case all = "All types", video = "Video", image = "Images", audio = "Audio"
+    case archive = "Archives", disk = "Disk images", other = "Other"
+
+    var id: String { rawValue }
+
+    private static let extensions: [FileKind: Set<String>] = [
+        .video: ["mp4", "mov", "mkv", "avi", "m4v", "webm"],
+        .image: ["jpg", "jpeg", "png", "heic", "tiff", "gif", "psd", "raw", "dng"],
+        .audio: ["mp3", "wav", "aiff", "flac", "m4a"],
+        .archive: ["zip", "tar", "gz", "tgz", "7z", "rar", "xz", "bz2"],
+        .disk: ["dmg", "iso", "pkg", "img", "vmdk", "qcow2"],
+    ]
+
+    init(name: String) {
+        let ext = (name as NSString).pathExtension.lowercased()
+        self = Self.extensions.first { $0.value.contains(ext) }?.key ?? .other
     }
 }
 
@@ -148,6 +217,41 @@ struct TreeNode: Identifiable, Codable, Hashable {
     let byteSize: Int64
     var isDirectory: Bool?
     var children: [TreeNode]?
+    /// Bytes added since the baseline scan of the parent folder.
+    var grew: Int64?
+    var comparedAt: Int64?
+}
+
+struct SpeedResult: Codable {
+    let downMbps: Double
+    let upMbps: Double
+    let responsiveness: Int
+    var interface: String?
+    var error: String?
+}
+
+struct AppTraffic: Identifiable, Codable, Hashable {
+    var id: Int { pid }
+    let name: String
+    let pid: Int
+    let downKBs: Double
+    let upKBs: Double
+}
+
+struct AppTrafficResponse: Codable { let items: [AppTraffic] }
+
+struct DeviceBattery: Identifiable, Codable, Hashable {
+    var id: String { name }
+    let name: String
+    let percent: Int
+    var detail: String?
+}
+
+struct DeviceBatteryResponse: Codable { let items: [DeviceBattery] }
+
+struct AIUninstallResponse: Codable {
+    let id: String
+    let result: String
 }
 
 struct UpdateItem: Identifiable, Codable, Hashable {
@@ -172,6 +276,7 @@ struct StartupItem: Identifiable, Codable, Hashable {
     let kind: String
     let enabled: Bool
     var detail: String?
+    var viewOnly: Bool?
 }
 
 struct StartupResponse: Codable {
@@ -214,6 +319,7 @@ struct ProcessRow: Identifiable, Codable, Hashable {
     let cpu: Double
     let memMB: Double
     let memPct: Double
+    var explain: String?
 }
 
 struct StatusSnapshot: Codable {
@@ -249,8 +355,6 @@ struct StatusSnapshot: Codable {
     var gpuPercent: Double?
     var gpuCores: Int?
     var thermal: String?
-    var diskReadKBs: Double?
-    var diskWriteKBs: Double?
     var fanRpm: Int?
     var healthScore: Int?
     var healthLabel: String?

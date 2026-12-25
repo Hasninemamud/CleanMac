@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Hasninemamud/CleanMac/internal/fsutil"
 	"github.com/Hasninemamud/CleanMac/internal/jsonout"
@@ -59,10 +60,8 @@ func probeList() []probe {
 		{Rel: ".cursor/ai-tracking", Band: BandCaches, Label: "Cursor AI tracking", Safe: "safe"},
 		{Rel: ".ollama/models/.cache", Band: BandCaches, Label: "Ollama model cache", Safe: "safe"},
 		// Sessions / worktrees — unchecked
-		{Rel: ".cursor/worktrees", Band: BandSessions, Label: "Cursor worktrees", Safe: "review"},
 		{Rel: ".cursor/projects", Band: BandSessions, Label: "Cursor projects metadata", Safe: "review"},
-		{Rel: ".codex", Band: BandSessions, Label: "Codex sessions", Safe: "review"},
-		{Rel: ".claude", Band: BandSessions, Label: "Claude CLI sessions", Safe: "review"},
+		// Claude Code / Codex sessions are listed one by one in sessionItems; never whole ~/.claude or ~/.codex.
 		// Idle tool installs — unchecked
 		{Rel: ".local/share/ollama", Band: BandIdle, Label: "Ollama local share", Safe: "review"},
 		{Rel: ".continue", Band: BandIdle, Label: "Continue.dev data", Safe: "review"},
@@ -96,6 +95,10 @@ func Scan() []jsonout.Item {
 			IsDirectory: true,
 		})
 	}
+	now := time.Now()
+	items = append(items, sessionItems(home, now)...)
+	items = append(items, idleCLIItems(home, now)...)
+	items = append(items, oldVersionItems(home)...)
 	sort.Slice(items, func(i, j int) bool {
 		// caches first, then sessions, then idle; within band by size.
 		bi, bj := bandRank(items[i].Category), bandRank(items[j].Category)

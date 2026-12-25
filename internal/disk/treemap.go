@@ -19,6 +19,8 @@ type TreeNode struct {
 	ByteSize    int64      `json:"byteSize"`
 	IsDirectory bool       `json:"isDirectory"`
 	Children    []TreeNode `json:"children,omitempty"`
+	Grew        int64      `json:"grew,omitempty"`       // bytes added since the baseline scan
+	ComparedAt  int64      `json:"comparedAt,omitempty"` // unix time of that baseline
 }
 
 // Treemap lists immediate children of root with sizes (one level for UI drill-down).
