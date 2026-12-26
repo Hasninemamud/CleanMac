@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>CleanMac — Free space on your Mac</title>
-  <meta name="description" content="CleanMac is a native Mac space cleaner: junk, installers, leftovers, large files, and duplicates — review first, Trash only, fully local." />
+  <title>CleanMac: free space on your Mac</title>
+  <meta name="description" content="CleanMac is a native Mac space cleaner: junk, installers, leftovers, large files and duplicates. You review before anything is removed, and it all stays on your Mac." />
   <link rel="icon" href="assets/logo.png" type="image/png" />
   <script>
     (function () {
@@ -25,8 +25,6 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="atmosphere" aria-hidden="true"></div>
-
   <header class="nav">
     <a class="logo" href="#">
       <img src="assets/logo.png" alt="" width="32" height="32" />
@@ -50,36 +48,38 @@
 
   <main>
     <section class="hero">
-      <div class="hero-copy">
-        <h1 class="brand-hero">CleanMac</h1>
-        <p class="lead">See what’s eating your disk. Review junk, apps, and duplicates — then send only what you choose to Trash.</p>
-        <div class="cta-row">
-          <a class="btn" href="https://github.com/Hasninemamud/CleanMac/releases/latest/download/CleanMac-arm64.dmg" data-dmg data-dmg-label>Download for Mac</a>
-          <a class="btn btn-ghost" href="https://github.com/Hasninemamud/CleanMac">View on GitHub</a>
+      <div class="hero-in">
+        <div class="hero-copy">
+          <h1 class="brand-hero">CleanMac</h1>
+          <p class="lead">See what’s eating your disk, then remove only what you choose.</p>
+          <div class="cta-row">
+            <a class="btn" href="https://github.com/Hasninemamud/CleanMac/releases/latest/download/CleanMac-arm64.dmg" data-dmg data-dmg-label>Download for Mac</a>
+            <a class="btn btn-ghost" href="https://github.com/Hasninemamud/CleanMac">View on GitHub</a>
+          </div>
+          <p class="meta">A native app for Apple Silicon, with light and dark modes.</p>
         </div>
-        <p class="meta">Native SwiftUI · Go kernel · Apple Silicon · Light &amp; dark</p>
+        <figure class="shot">
+          <img src="assets/app-clean.png" width="484" height="468" alt="CleanMac after a scan: a globe with a moon for each kind of clutter, 1.5 GB in total" />
+        </figure>
       </div>
+    </section>
 
-      <div class="hero-visual" id="scan">
-        <div class="window-chrome">
-          <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
-          <span class="window-title">CleanMac</span>
+    <section class="section demo" id="scan">
+      <p class="section-lead">An example scan. CleanMac checks one place after another, then waits for you.</p>
+      <div class="scan-card" aria-live="polite">
+        <div class="scan-head">
+          <span class="scan-spinner" id="scan-spinner" aria-hidden="true"></span>
+          <span class="scan-status" id="scan-status">Scanning…</span>
         </div>
-        <div class="scan-card" aria-live="polite">
-          <div class="scan-head">
-            <span class="scan-spinner" id="scan-spinner" aria-hidden="true"></span>
-            <span class="scan-status" id="scan-status">Scanning…</span>
-          </div>
-          <ul class="scan-list" id="scan-list">
-            <li data-item="caches"><span class="mark"></span> Application caches</li>
-            <li data-item="logs"><span class="mark"></span> Logs</li>
-            <li data-item="browser"><span class="mark"></span> Browser caches</li>
-            <li data-item="temp"><span class="mark"></span> Temporary files</li>
-            <li data-item="dev"><span class="mark"></span> Developer caches</li>
-          </ul>
-          <div class="scan-foot">
-            <span id="scan-found">Finding reclaimable space…</span>
-          </div>
+        <ul class="scan-list" id="scan-list">
+          <li data-item="caches"><span class="mark"></span> Application caches</li>
+          <li data-item="logs"><span class="mark"></span> Logs</li>
+          <li data-item="browser"><span class="mark"></span> Browser caches</li>
+          <li data-item="temp"><span class="mark"></span> Temporary files</li>
+          <li data-item="dev"><span class="mark"></span> Developer caches</li>
+        </ul>
+        <div class="scan-foot">
+          <span id="scan-found">Finding reclaimable space…</span>
         </div>
       </div>
     </section>
@@ -94,7 +94,7 @@
         </article>
         <article>
           <h3>Apps</h3>
-          <p>Scan <code>/Applications</code> leftovers across Library folders and surface orphaned data from apps you already removed.</p>
+          <p>Scan <code>/Applications</code> leftovers across Library folders and find orphaned data from apps you already removed.</p>
         </article>
         <article>
           <h3>Analyze</h3>
@@ -102,7 +102,7 @@
         </article>
         <article>
           <h3>Optimize</h3>
-          <p>Optional maintenance — DNS flush, Spotlight reindex, Finder relaunch — preview first, confirm before run.</p>
+          <p>Optional maintenance such as a DNS flush, a Spotlight reindex or a Finder relaunch. Preview first, then confirm.</p>
         </article>
         <article>
           <h3>Status</h3>
@@ -117,17 +117,17 @@
 
     <section class="section" id="safety">
       <h2>Safety by default</h2>
-      <p class="section-lead">Review first. Trash only. System paths stay out of reach.</p>
+      <p class="section-lead">Review first. Junk is deleted, your own things go to the Trash. System paths stay out of reach.</p>
       <div class="detail-split">
         <ul class="checklist">
-          <li><strong>Trash only</strong> — selections go to the macOS Trash via Finder APIs, never silent <code>rm</code>.</li>
-          <li><strong>Safe / Review labels</strong> — every item is classified before you select it.</li>
-          <li><strong>Blocked prefixes</strong> — <code>/System</code>, <code>/usr</code>, <code>/bin</code>, and other OS paths cannot be deleted.</li>
-          <li><strong>Confirm step</strong> — count and byte total shown before anything moves.</li>
-          <li><strong>Local only</strong> — no accounts, cloud upload, or telemetry. Scans stay on your Mac.</li>
+          <li><strong>Two ways out.</strong> Junk and caches are deleted for good. Apps, files picked in Analyze and chat history go to the Trash.</li>
+          <li><strong>Safe and Review labels.</strong> Every item is classified before you select it.</li>
+          <li><strong>Blocked folders.</strong> <code>/System</code>, <code>/usr</code>, <code>/bin</code> and other OS paths cannot be deleted.</li>
+          <li><strong>A confirm step.</strong> Count and size are shown before anything is removed.</li>
+          <li><strong>Local only.</strong> No accounts, cloud upload or telemetry. Scans stay on your Mac.</li>
         </ul>
         <aside class="callout">
-          <p class="callout-label">What we don’t do</p>
+          <h3>What we don’t do</h3>
           <p>Empty Trash for you, secure-erase disks, inject “malware scans,” or promise fake RAM boosts.</p>
         </aside>
       </div>
@@ -138,24 +138,24 @@
       <p class="section-lead">Three steps. You stay in control the whole time.</p>
       <ol class="steps">
         <li>
-          <span class="step-num">1</span>
+          <span class="step-num" aria-hidden="true">1</span>
           <div>
             <h3>Scan</h3>
-            <p>CleanMac walks known junk roots, Downloads installers, project trees, and Library leftovers — reporting size as it goes.</p>
+            <p>CleanMac walks known junk roots, Downloads installers, project trees, and Library leftovers, reporting size as it goes.</p>
           </div>
         </li>
         <li>
-          <span class="step-num">2</span>
+          <span class="step-num" aria-hidden="true">2</span>
           <div>
             <h3>Review</h3>
             <p>Pick Safe items in one click, or cherry-pick Review rows. Reveal any path in Finder before you commit.</p>
           </div>
         </li>
         <li>
-          <span class="step-num">3</span>
+          <span class="step-num" aria-hidden="true">3</span>
           <div>
-            <h3>Trash</h3>
-            <p>Confirm the selection. Nested paths collapse so you don’t double-delete. Undo from Trash like any other file.</p>
+            <h3>Remove</h3>
+            <p>Confirm the selection. Junk is deleted; apps and your own files go to the Trash, where you can restore them.</p>
           </div>
         </li>
       </ol>
@@ -178,7 +178,7 @@
           <ul>
             <li>CleanMac.app (SwiftUI)</li>
             <li><code>cleanmac</code> CLI for scripts &amp; power users</li>
-            <li>MIT license — inspect, fork, contribute</li>
+            <li>MIT license: inspect, fork, contribute</li>
           </ul>
         </div>
         <div>
@@ -193,11 +193,10 @@
     </section>
 
     <section class="section download" id="download">
-      <div class="dl-ring" aria-hidden="true"></div>
       <h2>Free up your Mac today</h2>
       <p class="section-lead" data-dmg-version>Latest GitHub release</p>
       <a class="btn" href="https://github.com/Hasninemamud/CleanMac/releases/latest/download/CleanMac-arm64.dmg" data-dmg data-dmg-label>Download for Mac</a>
-      <p class="meta">Free · Open source · Trash-only deletes · Apple Silicon</p>
+      <p class="meta">Free and open source for Apple Silicon. You confirm before anything is removed.</p>
     </section>
   </main>
 
